@@ -796,7 +796,7 @@ defCards("bailu", "本能", "bl_b", 5, [
   ["快雨", "攻速 +15%", "攻速 +24%"],
 ]);
 defCards("bailu", "宣泄", "bl_x", 5, [
-  ["借势", "瞬步后下一次普攻伤害 +100%（命中即消耗）"],
+  ["续舞", "大招期间每击杀 1 名敌人，大招时长 +0.6 秒（单场最多 +3.0 秒）"],
   ["叠浪", "水花半径 130 → 210，伤害 60% → 100%"],
   ["长舞", "大招持续 3 秒 → 4.5 秒"],
   ["涡流", "大招期间水龙卷附带牵引"],
@@ -999,7 +999,7 @@ const CHARACTERS = {
     key: "bailu", abbr: "bl", name: "凌波 · 白露", tag: "机动 / 闪避", color: "#6fe3d0",
     art: "立绘小人/8QQ.png",
     quote: "「只要不停下来。」",
-    tip: "瞬步留水花 → 借势打回程 → 被围就开舞。防御靠闪避与瞬步，不靠运气。",
+    tip: "瞬步留水花 → 回程水刃收人头 → 被围就开舞，杀得越多人舞得越久。防御靠闪避与瞬步，不靠运气。",
     basePanel: { maxHp: 850, atk: 115, speed: 330 },       // 短板＝血薄（−15%，仍是一碰就碎之前那一档），用 +15% 攻与 +10% 腿偿还
     talent: { dodge: 0.25, dodgeCap: 0.55, dodgeCapUlt: 0.70, name: "水之容", desc: "闪避基线 25%，常态上限 55%" },
     // 水刃定稿：攻速降 16% 换单发更重（面值 32/0.58≈55 DPS），再乘 115/100 的攻击系数 ⇒ 普攻输出指数 50 → 63.5，是三人最高的一栏。
@@ -1009,7 +1009,7 @@ const CHARACTERS = {
               kind: "ring", maxActive: 3, color: "#6fe3d0", r: 24, knock: 0.30 },
     tactical: "tk_water", ultimate: "u_dance",
     lines: { 本能: { n: 5, num: 5 }, 宣泄: { n: 5, num: 5 }, 存护: { n: 5, num: 4 } },
-    state: () => ({ danceT: 0, danceTick: 0, autoWaterT: 0, jieShiT: 0, dodgeT: 0 }),
+    state: () => ({ danceT: 0, danceTick: 0, autoWaterT: 0, danceAdd: 0, killRef: 0, dodgeT: 0 }),
     hooks: {
       tkMul: () => 1 - tierOf("bl_x5", [0.20, 0.32]),                            // 轻身
       haste: () => tierOf("bl_b5", [0.15, 0.24]),                                // 快雨
@@ -1034,7 +1034,6 @@ const CHARACTERS = {
       },
       onHit: (b, e, ctx) => {
         if (b.kind === "ring" && b.phase === "back") ctx.dmg *= 1 + tierOf("bl_b3", [0.6]);   // 回流：回程更痛
-        if (ST.jieShiT > 0) { ctx.dmg *= 1 + tierOf("bl_x1", [1.0]); ST.jieShiT = 0; }         // 借势：命中即消费
         if (lv("bl_b2") > 0) slowHard(e, tierOf("bl_b2", [0.25]), 1.5);                        // 潮压
         if (hasCard("bl_U0")) {                                                    // 千叠浪：命中叠普攻易伤，上限 10 层
           e.stackU0 = Math.min(10, (e.stackU0 || 0) + 1); e.stackU0T = 3;
@@ -1521,7 +1520,6 @@ function castWater() {
   splashAt(ex, ey);
   const tx = ex + Math.cos(ang) * 250, ty = ey + Math.sin(ang) * 250;
   splashAt(tx, ty);
-  ST.jieShiT = 1.5;                                          // 借势窗口
   if (hasCard("bl_U1")) splashAt(player.x, player.y);         // 海皇之舞：瞬步额外多留一处水花
   return true;
 }
@@ -1671,9 +1669,17 @@ function blTick(wdt) {
         if (lv("bl_x4") > 0) pullToward(e, player.x, player.y, 300, wdt, 200);
       });
     }
+    if (lv("bl_x1") > 0) {                                    // 续舞：舞中击杀延长舞长，单场最多 +3.0 秒
+      const add = Math.min(3.0 - ST.danceAdd, (G.kills - ST.killRef) * 0.6);
+      if (add > 0) {
+        ST.danceAdd += add; ST.danceT += add;
+        addFloat(player.x, player.y - player.r - 44, "续舞 +" + add.toFixed(1) + "s", "#6fe3d0", 20);
+      }
+    }
+    ST.killRef = G.kills;
     if (ST.danceT <= 0) { ST.danceT = 0; addFloat(player.x, player.y - player.r - 30, "舞歇", "#6fe3d0", 20); }
   }
-  // 无痕：周期性自动瞬步。只留水花与短无敌，不开借势窗口，避免白嫖增伤
+  // 无痕：周期性自动瞬步。只留水花与短无敌
   if (lv("bl_c5") > 0) {
     ST.autoWaterT += wdt;
     if (ST.autoWaterT >= tierOf("bl_c5", [10])) {
@@ -1688,7 +1694,6 @@ function blTick(wdt) {
   }
   // 水膜：闪避成功后的减伤窗口倒计时
   if (ST.dodgeT > 0) ST.dodgeT -= wdt;
-  if (ST.jieShiT > 0) ST.jieShiT -= wdt;
   // 海皇之舞：深渊之舞期间踏水无痕不进 CD
   if (hasCard("bl_U1") && ST.danceT > 0 && (G.cd.tk_water || 0) > 0) G.cd.tk_water = 0;
 }
@@ -4616,6 +4621,7 @@ ULT_FNS.u_thunder = function () {
 ULT_FNS.u_dance = function () {
   ST.danceT = tierOf("bl_x3", [4.5], 3);
   ST.danceTick = 0;
+  ST.danceAdd = 0; ST.killRef = G.kills;
   addFloat(player.x, player.y - player.r - 60, "深渊之舞", "#6fe3d0", 28);
   return;
 };
