@@ -741,7 +741,7 @@ const ULTIMATES = [
   { id: "u_duanyue", name: "断岳", full: "断岳", cd: 18, color: "#c0392b", charOnly: true,
     desc: "先烧到两成血线，再对 270°/320 造成真伤；随后获得 25% 最大生命护盾 5 秒" },
   { id: "u_night", name: "夜行千里", full: "夜行千里", cd: 22, color: "#a9c6ff", charOnly: true,
-    desc: "8 秒：移速 +30%，影势锁定满；移动时每 0.3 秒对 300 范围造成 35% 攻击伤害，残影上限 +1" },
+    desc: "8 秒：移速 +30%，影势锁定满；移动时每 0.3 秒自动向最近敌人打出剑气半月斩（射程 900，无限穿透，70% 攻击伤害），残影上限 +1" },
 ];
 const ULT_BY_ID = Object.create(null);
 for (const r of ULTIMATES) ULT_BY_ID[r.id] = r;
@@ -959,7 +959,7 @@ CARD.lc_U2 = { id: "lc_U2", char: "luchen", line: "究极", base: "存护", name
 CARD.sh_U0 = { id: "sh_U0", char: "shiyu", line: "究极", base: "本能", name: "千针夜雨", max: 1, ult: true,
   d: ["移动中射击变为 5 针扇形（±12°，各 65%）；针影成双再 +1 根（50%）"] };
 CARD.sh_U1 = { id: "sh_U1", char: "shiyu", line: "究极", base: "宣泄", name: "影海", max: 1, ult: true,
-  d: ["夜行千里的残影斩间隔 0.3 → 0.18 秒，半径 300 → 480"] };
+  d: ["夜行千里的残影斩间隔 0.3 → 0.18 秒，射程 900 → 1200"] };
 CARD.sh_U2 = { id: "sh_U2", char: "shiyu", line: "究极", base: "存护", name: "影代身", max: 1, ult: true,
   d: ["影替内置 8 → 4 秒；薄暮护盾 8% → 16%"] };
 
@@ -1290,14 +1290,14 @@ const CHARACTERS = {
     key: "shiyu", no: 6, abbr: "sh", name: "蹑景 · 时雨", tag: "移速 / 资源", color: "#a9c6ff",
     art: "立绘小人/6QQ.png",
     quote: "「再快一点，就碰不到我了。」",
-    tip: "游针边走边打 → 踏影穿身留残影 → 夜行千里 8 秒踩过去。站着只有 67，跑起来才是满配。",
+    tip: "游针边走边打 → 踏影穿身留残影 → 夜行千里 8 秒剑气开路。站着只有 67，跑起来才是满配。",
     basePanel: { maxHp: 900, atk: 100, speed: 340 },      // 全场最高移速用血量买：−10% 血、基准攻击，移速顶到面板区间上限
     talent: { name: "影势", desc: "影势 0~100：移动 +22/秒、静止 0.6 秒后 −16/秒；≥60 移速 +6%；≥25 时射击消耗 25 强化（×1.5、穿透 +1）" },
     weapon: { key: "needle", name: "游针", tag: "高速单针 · 移动补针", cd: 0.30, dmg: 20, speed: 1400, range: 470, pierce: 1,
               kind: "bolt", color: "#a9c6ff", r: 10, knock: 0.10 },
     tactical: "tk_shadow", ultimate: "u_night",
     lines: { 本能: { n: 5, num: 5 }, 宣泄: { n: 5, num: 5 }, 存护: { n: 5, num: 5 } },
-    state: () => ({ meter: 50, px: 0, py: 0, moveT: 9, stillT: 0, nightT: 0, nightTick: 0, rescueCd: 0, shadowHasteT: 0, trail: [] }),
+    state: () => ({ meter: 50, px: 0, py: 0, moveT: 9, stillT: 0, nightT: 0, nightTick: 0, rescueCd: 0, shadowHasteT: 0 }),
     hooks: {
       hpMax: () => 1 + tierOf("sh_c5", [0.08, 0.13]),                          // 厚影
       tkMul: () => 1 - tierOf("sh_x5", [0.20, 0.32]),                          // 疾脉
@@ -2136,6 +2136,23 @@ function castShadow() {                                       // 战术技·踏�
   }
   return true;
 }
+/* 夜行残影斩：自动锁定射程内最近的敌人，打出一道剑气半月斩（无限穿透）。
+ * 射程内没有目标就不出手、也不消耗节拍——敌人一进范围，下一帧就是满速连发。 */
+const SH_SLASH = { key: "sh_slash", speed: 1000, r: 40, dmg: 70, range: 900, pierce: 1, pierceAll: true, knock: 0.2, color: "#a9c6ff" };
+function shNightSlash() {
+  const range = hasCard("sh_U1") ? 1200 : 900;
+  let best = null, bd = range;
+  enemies.each((e) => {
+    if (e.hp <= 0 || e.charmed > 0) return;
+    const d = dist(e.x, e.y, player.x, player.y);
+    if (d < bd) { bd = d; best = e; }
+  });
+  if (!best) return false;
+  const b = spawnBullet(SH_SLASH, Math.atan2(best.y - player.y, best.x - player.x), "crescent");
+  b.range = range;
+  b.life = range / SH_SLASH.speed;
+  return true;
+}
 function shTick(wdt) {
   /* 位移采样：≥40% 移速才算"在跑"——站着蹭边不该刷影势。
    * moveT 是"移动判定窗口"（移动补针读它），stillT 才是影势衰减的闸门。 */
@@ -2149,25 +2166,12 @@ function shTick(wdt) {
   }
   if (ST.rescueCd > 0) ST.rescueCd = Math.max(0, ST.rescueCd - wdt);
   if (ST.shadowHasteT > 0) ST.shadowHasteT = Math.max(0, ST.shadowHasteT - wdt);
-  if (ST.nightT > 0) {                                        // 夜行千里：影势锁满 ＋ 移动残影斩
+  if (ST.nightT > 0) {                                        // 夜行千里：影势锁满 ＋ 移动自动剑气半月斩
     ST.nightT -= wdt;
     ST.meter = 100;
     ST.nightTick -= wdt;
-    if (running && ST.nightTick <= 0) {
+    if (running && ST.nightTick <= 0 && shNightSlash())
       ST.nightTick = hasCard("sh_U1") ? 0.18 : 0.30;
-      const rr = hasCard("sh_U1") ? 480 : 300;
-      enemies.each((e) => {
-        if (e.hp <= 0 || e.charmed > 0) return;
-        if (dist(e.x, e.y, player.x, player.y) > rr + e.r) return;
-        damageEnemy(e, attackPower() * 0.35, { crit: true, channel: CH.EXPL, noPassives: true, sx: player.x, sy: player.y });
-      });
-      ST.trail.push({ x: player.x, y: player.y, r: rr, t: 0, dur: 0.35 });
-      if (ST.trail.length > 24) ST.trail.shift();
-    }
-  }
-  for (let i = ST.trail.length - 1; i >= 0; i--) {
-    const s = ST.trail[i]; s.t += wdt;
-    if (s.t >= s.dur) ST.trail.splice(i, 1);
   }
 }
 const clampX = (v) => clamp(v, -CFG.arena.w / 2 + 60, CFG.arena.w / 2 - 60);
@@ -2328,22 +2332,6 @@ function drawZ() {
     ctx.globalAlpha = 0.08 + 0.05 * Math.sin(G.elapsed * 14);
     ctx.fillStyle = "#ffd76a";
     ctx.fillRect(-CFG.arena.w, -CFG.arena.h, CFG.arena.w * 2, CFG.arena.h * 2);
-  }
-  if (ST.trail && ST.trail.length > 0) {                      // 夜行千里：脚下残影斩（字段只由时雨 state() 生成）
-    ctx.save();
-    arenaPath(0);
-    ctx.clip();
-    for (const s of ST.trail) {
-      const k = clamp(s.t / s.dur, 0, 1);
-      const rr = s.r * (0.65 + 0.35 * k);
-      ctx.globalAlpha = 0.5 * (1 - k);
-      ctx.strokeStyle = "#a9c6ff"; ctx.lineWidth = 3;
-      ctx.beginPath(); ctx.arc(s.x, s.y, rr, 0, TAU); ctx.stroke();
-      ctx.globalAlpha = 0.12 * (1 - k);
-      ctx.fillStyle = "#a9c6ff";
-      ctx.beginPath(); ctx.arc(s.x, s.y, rr, 0, TAU); ctx.fill();
-    }
-    ctx.restore();
   }
   if (ST.dodgeT > 0) {                                        // 水膜：闪避后的减伤窗口光环（字段只由白露 state() 生成）
     ctx.globalAlpha = 0.55 * clamp(ST.dodgeT / 2, 0, 1);
@@ -5182,7 +5170,7 @@ ULT_FNS.u_duanyue = function () {
   ST.swings.push({ x: player.x, y: player.y, a: a0, arc: HA * 2, r: R, color: "#ff7a6b", t: 0, dur: 0.3 });
 };
 
-// 时雨【夜行千里】：8 秒（长夜 9.5 秒）移速 +30%（+40%），影势锁定满；移动留下残影斩（由 shTick 逐拍结算）
+// 时雨【夜行千里】：8 秒（长夜 9.5 秒）移速 +30%（+40%），影势锁定满；移动自动剑气半月斩（由 shTick 逐拍结算）
 ULT_FNS.u_night = function () {
   ST.nightT = 8 + (lv("sh_x4") > 0 ? 1.5 : 0);
   ST.nightTick = 0;
@@ -7026,6 +7014,27 @@ function drawBullets() {
       }
       return;
     }
+    if (b.kind === "crescent") {                     // 夜行剑气：半月弧（半径 1.1r／圆心后移 0.5r／半角 50°）＋锥形冷光尾
+      ctx.save();
+      ctx.translate(b.x, b.y);
+      ctx.rotate(Math.atan2(b.vy, b.vx));
+      ctx.lineCap = "round";
+      ctx.strokeStyle = b.hue;
+      ctx.globalAlpha = 0.12;                        // 尾迹是运动装饰，不是危险区：外长内短两段
+      ctx.lineWidth = b.r * 0.55;
+      ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(-b.r * 2.4, 0); ctx.stroke();
+      ctx.globalAlpha = 0.30;
+      ctx.lineWidth = b.r * 0.22;
+      ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(-b.r * 1.3, 0); ctx.stroke();
+      ctx.globalAlpha = 1;
+      ctx.lineWidth = b.r * 0.26;
+      ctx.beginPath(); ctx.arc(-b.r * 0.5, 0, b.r * 1.1, -50 * DEG, 50 * DEG); ctx.stroke();
+      ctx.strokeStyle = "#eaf7ff";
+      ctx.lineWidth = b.r * 0.12;
+      ctx.beginPath(); ctx.arc(-b.r * 0.5, 0, b.r * 1.1, -36 * DEG, 36 * DEG); ctx.stroke();
+      ctx.restore();
+      return;
+    }
     if (b.kind === "cannon") {                       // 光炮：慢速炮弹＋双层尾迹＋白心
       ctx.lineCap = "round";
       ctx.strokeStyle = b.hue;
@@ -8048,6 +8057,7 @@ window.__game = {
   fireThread, segDist, castSilk, lwTick, lyAddLayer,   // 引线／缠丝／裂帛：读数与手感验证要能直接驱动
   fireBlade, sectorHit, castRupture, lcTick, lcSteps, lcBurn, lcBloodLoss,   // 碎锋／断腕／断岳：扇区与失血轴要能直接驱动
   castShadow, shTick, shEchoAt, shEchoCap, shSyncEchoes, updateAllies,   // 踏影／影势／同步残影：位移资源与残影补针要能直接驱动
+  updateBullet, bulletCollide,                                  // 弹丸管线直连：夜行剑气的直线穿透读数要能逐帧驱动
   updateZ,                                            // 私有子系统逐帧函数直连：对账卡面数值时绕开波次生成，保证读数可复现
   giveUlt: (id) => { G.ult = ULT_BY_ID[id]; G.ultCdBase = G.ult.cd; G.ultCd = 0; G.pendingUltPick = false; },
   titleBtnRect, pauseBtnRect, pauseMenuRects, inRect,
