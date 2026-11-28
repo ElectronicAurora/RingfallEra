@@ -96,6 +96,8 @@ function visualMult(def) {                   // 第 114 项乙：tier 优先（b
 }
 const PLAYER_VISUAL_MULT = 2.4;               // 主角贴图倍率：立绘内容只占画框宽 56~65%，按 1.0 画出来人物比中型怪还窄
                                               // 只乘位图，不碰 player.r／碰撞盒／几何兜底，与 visualMult 在怪物侧的用法同一条规矩
+const PLAYER_ANCHOR_Y = 0.68;                 // 站位锚点：碰撞圆心落在贴图高度的 68%（中下偏上＝圈罩大腿到脚踝）
+                                              // 只挪位图与白闪剪影；环形特效仍以碰撞圆心为心，物理零改动
 
 const DEG = Math.PI / 180;
 
@@ -137,6 +139,18 @@ const CFG = {
       cd: 0.52, dmg: 20, range: 420, halfW: 10,
       kind: "thread", color: "#e05c5c", r: 9, knock: 0,
       tip: "从自身拉出一条 2 格宽的 420 红线，接触到的所有敌人各吃一发",
+    },
+    blade: {                               // 碎锋：身前扇区横斩，不生成弹丸（陆沉专属，不进 weaponOrder）
+      key: "blade", name: "碎锋", tag: "贴脸扇区 · 无穿透上限",
+      cd: 0.42, dmg: 42, range: 175, arc: 110 * DEG,
+      kind: "blade", color: "#c0392b", r: 12, knock: 0.30,
+      tip: "身前 110° / 1.75 格横斩，扇内有几个打几个",
+    },
+    needle: {                              // 游针：高速轻针，移动补针（时雨专属，不进 weaponOrder）
+      key: "needle", name: "游针", tag: "高速单针 · 移动补针",
+      cd: 0.30, dmg: 20, speed: 1400, range: 470, pierce: 1,
+      kind: "bolt", color: "#a9c6ff", r: 10, knock: 0.10,
+      tip: "全场最快射速；移动中每发追加一根 50% 的针，影势够时整发强化",
     },
   },
   weaponOrder: ["ring", "cross", "scatter", "cannon"],   // 首局默认高亮环刃
@@ -688,7 +702,9 @@ const RESONANCE_SCHOOLS = ["焚", "凛", "锋", "枢", "影", "垣"];
 // 注：裂帛、归墟已于 v0.3.4 改「每目标限频」（gatePerTarget），不再列在本表——本表只放全局共享计时器。
 const GATE = { 狂骨: 0.25,
                燃灯: 0.5, 风暴: 0.5, 淬刃: 2.0, 影共鸣: 1.0, 冰甲回复: 3, 影袭: 0.3,
-               导雷: 1.0, 场感: 1.0, 饮帛: 0.6, 丝甲: 6 };       // v0.4 执念版新增限频；饮帛/丝甲为⑨的存护件
+               导雷: 1.0, 场感: 1.0, 饮帛: 0.6, 丝甲: 6,          // v0.4 执念版新增限频；饮帛/丝甲为⑨的存护件
+               饮血: 0.5, 失血: 0.5,                                // ⑤的失血轴与回血件
+               摄魂: 0.5 };                                         // ⑥的残影同步回血件
 
 /* ---------------- 遗器数据层（第七章第 2 节，6 件实装数值） ---------------- */
 
@@ -710,7 +726,7 @@ const ULTIMATES = [
     desc: "0.9 秒落下 10 颗陨石（60% 真伤 + 击退）；30% 刷新 CD，连发 10→5→2" },
   { id: "xinyuan", name: "心渊", full: "深渊凝视", cd: 20, color: "#b48cff",
     desc: "领域 500/5 秒：魅惑最多 5 个普通怪，到期或死亡自爆 200% 真伤；精英与 BOSS 吃深渊印记" },
-  /* ---- v0.4 执念版：三角色专属大招。charOnly ⇒ 永不进三选一池，由角色表直接绑定 ---- */
+  /* ---- v0.4 执念版：角色专属大招。charOnly ⇒ 永不进三选一池，由角色表直接绑定 ---- */
   { id: "u_thunder", name: "天雷引", full: "天雷引", cd: 20, color: "#ff9a5c", charOnly: true,
     desc: "锁定全场落下 5 道雷，每道 60% 真伤 + 击退；逐道独立判暴" },
   { id: "u_dance", name: "深渊之舞", full: "深渊之舞", cd: 18, color: "#6fe3d0", charOnly: true,
@@ -719,6 +735,10 @@ const ULTIMATES = [
     desc: "部署自动索敌炮台，存续 10 秒" },
   { id: "u_qiansi", name: "千丝裂帛", full: "千丝裂帛", cd: 20, color: "#e05c5c", charOnly: true,
     desc: "场上带丝目标按层数各结算 5 轮 45% 真伤后清层；无人带丝不消耗 CD" },
+  { id: "u_duanyue", name: "断岳", full: "断岳", cd: 18, color: "#c0392b", charOnly: true,
+    desc: "先烧到两成血线，再对 270°/320 造成真伤；随后获得 25% 最大生命护盾 5 秒" },
+  { id: "u_night", name: "夜行千里", full: "夜行千里", cd: 22, color: "#a9c6ff", charOnly: true,
+    desc: "8 秒：移速 +30%，影势锁定满；移动时每 0.3 秒对 70 范围造成 35% 攻击伤害，残影上限 +1" },
 ];
 const ULT_BY_ID = Object.create(null);
 for (const r of ULTIMATES) ULT_BY_ID[r.id] = r;
@@ -735,7 +755,7 @@ function G_owned(id) { return (G.owned && G.owned[id]) || 0; }
 
 /* 卡牌工厂：list 元素 = [卡名, 第1层描述, (可选)第2层描述]
  * numIdx（1 基）标出该线唯一的"数值卡"位置 ⇒ max=2；其余全是机制卡 ⇒ max=1。
- * 每线恰好 1 张数值卡 ⇒ 每线容量 4×1+1×2＝6 层，每角色 3 线＝18 层，三个角色逐字相等。 */
+ * 每线恰好 1 张数值卡 ⇒ 每线容量 4×1+1×2＝6 层，每角色 3 线＝18 层，每个角色逐字相等。 */
 function defCards(charKey, line, prefix, numIdx, list) {
   list.forEach((it, i) => {
     const mx = (i + 1 === numIdx) ? 2 : 1;
@@ -856,6 +876,52 @@ defCards("liuweiyang", "存护", "ly_c", 5, [
   ["厚帛", "血量上限 +20%", "血量上限 +32%"],
 ]);
 
+/* ---- ⑤ 残锋 · 陆沉 ---- */
+defCards("luchen", "本能", "lc_b", 5, [
+  ["裂甲", "碎锋对 120 内的目标伤害 +20%"],
+  ["饮血", "生命 <50% 时，碎锋命中回复 0.4% 最大生命；全局 0.5 秒一次"],
+  ["余烈", "每损失 10% 生命，普攻攻速 +3%（封顶 +24%）"],
+  ["横斩", "碎锋扇形 110° → 150°"],
+  ["砺刃", "攻击 +10%", "攻击 +17%"],
+]);
+defCards("luchen", "宣泄", "lc_x", 5, [
+  ["连断", "断腕命中 ≥2 名敌人时，返还 4 秒 CD"],
+  ["喷涌", "断腕对生命 <30% 的目标伤害 +40%"],
+  ["余怒", "断岳后 4 秒内，碎锋伤害 +25%、攻速 +25%"],
+  ["饮鸩", "断腕消耗 8% → 14% 最大生命，伤害 +60%"],
+  ["速脉", "断腕 CD −20%（8 秒 → 6.4 秒）", "断腕 CD −32%（→ 5.44 秒）"],
+]);
+defCards("luchen", "存护", "lc_c", 5, [
+  ["裹伤", "击杀回复 1.5% 最大生命"],
+  ["硬骨", "受到伤害 −8%"],
+  ["溅血", "断腕的实际失血 ×100% 转为真伤，220 范围；每 0.5 秒一次"],
+  ["血甲", "断腕的实际失血 ×250% 转为护盾，上限 30% 最大生命，持续 3 秒；每 0.5 秒一次"],
+  ["厚血", "最大生命 +12%", "最大生命 +20%"],
+]);
+
+/* ---- ⑥ 蹑景 · 时雨 ---- */
+defCards("shiyu", "本能", "sh_b", 5, [
+  ["针影成双", "移动中射击的追加针 1 根 → 2 根（各 50%）"],
+  ["透影", "游针穿透 +1，且穿透不再消耗次数"],
+  ["疾影弹", "影势强化消耗 25 → 20，强化倍率 ×1.5 → ×1.75"],
+  ["影随", "踏影后 2 秒攻速 +25%；移动判定窗口 0.12 → 0.25 秒"],
+  ["淬影", "攻击 +10%", "攻击 +17%"],
+]);
+defCards("shiyu", "宣泄", "sh_x", 5, [
+  ["影缚", "踏影路径两侧 40 内的敌人减速 40%，持续 1.2 秒"],
+  ["回响", "残影同步 25% → 35%，同步间隔 0.5 → 0.35 秒"],
+  ["双影", "残影上限 +1（1 → 2）"],
+  ["长夜", "夜行千里时长 +1.5 秒，期内移速 +10%"],
+  ["疾脉", "踏影 CD −20%（6 秒 → 4.8 秒）", "踏影 CD −32%（→ 4.08 秒）"],
+]);
+defCards("shiyu", "存护", "sh_c", 5, [
+  ["薄暮", "踏影获得 8% 最大生命护盾（72），持续 3 秒；刷新不叠加"],
+  ["影替", "受致命伤时传送到最近残影并回复 25% 生命，消耗该残影；内置 8 秒"],
+  ["摄魂", "残影同步命中回复 0.5% 最大生命（4.5）；全局 0.5 秒一次"],
+  ["残爆", "残影消失时对 80 范围造成 30% 攻击伤害"],
+  ["厚影", "最大生命 +8%", "最大生命 +13%"],
+]);
+
 /* 究极卡：每角色 3 张，一一对应三条线（同系累计 5 层 ⇒ 下次弹窗强制置顶） */
 CARD.sx_U0 = { id: "sx_U0", char: "shenxiao", line: "究极", base: "本能", name: "万雷贯体", max: 1, ult: true,
   d: ["普攻永久双发（各 55% 伤害），每次暴击必定触发一次跳弹"] };
@@ -881,6 +947,18 @@ CARD.ly_U1 = { id: "ly_U1", char: "liuweiyang", line: "究极", base: "宣泄", 
   d: ["千丝裂帛轮数 5 → 8，且结算不再清空层数"] };
 CARD.ly_U2 = { id: "ly_U2", char: "liuweiyang", line: "究极", base: "存护", name: "化帛为甲", max: 1, ult: true,
   d: ["千丝裂帛与缠丝每次结算，每层给 1% 最大生命护盾（单次上限 12%）；护盾期间移速 +15%"] };
+CARD.lc_U0 = { id: "lc_U0", char: "luchen", line: "究极", base: "本能", name: "破锋", max: 1, ult: true,
+  d: ["残锋阶梯 8% → 11%（满损 +88%，低血常态 DPS 再抬约 15%）"] };
+CARD.lc_U1 = { id: "lc_U1", char: "luchen", line: "究极", base: "宣泄", name: "斩尽", max: 1, ult: true,
+  d: ["断岳 270°/320 → 360°/400；每命中 1 名敌人回复 2% 最大生命（单次上限 10%）"] };
+CARD.lc_U2 = { id: "lc_U2", char: "luchen", line: "究极", base: "存护", name: "残躯不灭", max: 1, ult: true,
+  d: ["护盾上限 +15 个百分点（血甲 30%→45%，断岳 25%→40%）；护盾存在期间受到伤害 −20%"] };
+CARD.sh_U0 = { id: "sh_U0", char: "shiyu", line: "究极", base: "本能", name: "千针夜雨", max: 1, ult: true,
+  d: ["移动中射击变为 5 针扇形（±12°，各 65%）；针影成双再 +1 根（50%）"] };
+CARD.sh_U1 = { id: "sh_U1", char: "shiyu", line: "究极", base: "宣泄", name: "影海", max: 1, ult: true,
+  d: ["夜行千里的残影斩间隔 0.3 → 0.18 秒，半径 70 → 112"] };
+CARD.sh_U2 = { id: "sh_U2", char: "shiyu", line: "究极", base: "存护", name: "影代身", max: 1, ult: true,
+  d: ["影替内置 8 → 4 秒；薄暮护盾 8% → 16%"] };
 
 const CHAR_BY_KEY = Object.create(null);
 
@@ -913,7 +991,7 @@ const CHAR_BY_KEY = Object.create(null);
  *   数据字段：weapon.pierceAll＝贯雷式"穿透不再消耗"；turret 的 al.boomR／al.boomKnock 由 mods 刷
  *   ctx.ignoreFront 与 al.boomKnock 是留给未来的两条通道（"无视正面减伤""爆炸附带击退"），
  *   当前没有任何卡写到 true——卡表封顶到 max 层之后，v0.4 那批"第 3 层"效果整体下线了。
- * 四个角色（①⑦⑧⑨）已全部接线；下一个角色照抄这四处即可，管线仍然一处不改。
+ * 五个角色（①⑤⑦⑧⑨）已全部接线；下一个角色照抄这四处即可，管线仍然一处不改。
  * ==========================================================================*/
 
 /* 战术技（五维③）：CD 5~8 秒档，固定占技能键 1，永不进抽卡池。
@@ -927,6 +1005,10 @@ const TACTICALS = {
     cast: (/* aim */) => castMineSkill(), desc: "脚下布雷，3 秒后被踩或到期即爆并留下减速区" },
   tk_silk: { id: "tk_silk", name: "缠丝", full: "缠丝", type: "active", cd: 8, color: "#e05c5c",
     cast: (/* aim */) => castSilk(), desc: "前方扇形收束当前裂帛层数并续 2 层，附加 1.5 秒减速" },
+  tk_rupture: { id: "tk_rupture", name: "断腕", full: "断腕", type: "active", cd: 8, color: "#c0392b",
+    cast: (/* aim */) => castRupture(), desc: "烧掉 8% 最大生命，前方 120° 扇区按已损生命结算重斩" },
+  tk_shadow: { id: "tk_shadow", name: "踏影", full: "踏影", type: "active", cd: 6, color: "#a9c6ff",
+    cast: (/* aim */) => castShadow(), desc: "向移动方向冲出 180，全程无敌；起点留 1 道残影，影势 +35" },
 };
 const tacticalDef = (id) => TACTICALS[id] || null;
 /* 技能键管线唯一的取定义入口：战术技走 TACTICALS，旧主动刻印仍走 SEAL_DB */
@@ -945,11 +1027,13 @@ function skillCd(id) { const t = TACTICALS[id]; return t ? G.tkCd : (SEAL_BY_ID[
  *          换来的是三人最长腿与最高攻击轴，射程还压到 450（三人最短），风险全靠"不被打到"偿还。
  *   墨斗 1200 /  95 / 280 —— 高 / 中（炮台代打）/ 低。短板＝腿慢，血量换输出压了 5% 攻击，
  *          用来对冲他那张「工事」（+20% 上限＝+240 绝对值，比基准角色更值）免得长成无脑坦克。
+ *   陆沉 1100 /  96 / 285 —— 高 / 低血线（伤害从已损生命里长）/ 低。短板＝短手＋略慢＋自烧，
+ *          血条既是弹药库也是血线：压得越低越强，也越经不起一次失误。攻击全场第二低是故意的"满血刀钝"。
  * 两条已经把数值口径钉死的引擎规矩：敌伤对 DMG_BASE=1000 取百分比 ⇒ maxHp 只决定"能挨几下"；
  * 伤害面值对 ATK_REF＝出厂攻击 100 取倍数 ⇒ atk 是一维真乘数，普攻／技能／阵地件全都要吃它（任务 4 定稿拍板）。 */
 const CHARACTERS = {
   shenxiao: {
-    key: "shenxiao", abbr: "sx", name: "劫雷 · 沈霄", tag: "爆发 / 暴击", color: "#ff7a6b",
+    key: "shenxiao", no: 1, abbr: "sx", name: "劫雷 · 沈霄", tag: "爆发 / 暴击", color: "#ff7a6b",
     art: "立绘小人/1QQ.png",                              // 立绘编号＝旧遗器编号（①沈霄 ⑦墨斗 ⑧白露 ⑨柳未央），缺这张图界面自动退回姓氏圆盘
     quote: "「别站我右边。」",
     tip: "电网聚怪 → 雷矢穿一串 → 天雷引收头。全角色最高爆发方差。",
@@ -996,7 +1080,7 @@ const CHARACTERS = {
     },
   },
   bailu: {
-    key: "bailu", abbr: "bl", name: "凌波 · 白露", tag: "机动 / 闪避", color: "#6fe3d0",
+    key: "bailu", no: 8, abbr: "bl", name: "凌波 · 白露", tag: "机动 / 闪避", color: "#6fe3d0",
     art: "立绘小人/8QQ.png",
     quote: "「只要不停下来。」",
     tip: "瞬步留水花 → 回程水刃收人头 → 被围就开舞，杀得越多人舞得越久。防御靠闪避与瞬步，不靠运气。",
@@ -1056,7 +1140,7 @@ const CHARACTERS = {
     },
   },
   modou: {
-    key: "modou", abbr: "md", name: "天工 · 墨斗", tag: "召唤 / 阵地", color: "#c9a227",
+    key: "modou", no: 7, abbr: "md", name: "天工 · 墨斗", tag: "召唤 / 阵地", color: "#c9a227",
     art: "立绘小人/7QQ.png",
     quote: "「我先把活儿布好。」",
     tip: "地雷封锁走位 → 铆钉溅射 → 阿七替你把剩下的打完。操作强度最低。",
@@ -1105,7 +1189,7 @@ const CHARACTERS = {
     },
   },
   liuweiyang: {
-    key: "liuweiyang", abbr: "ly", name: "裂帛 · 柳未央", tag: "叠层 / 引爆", color: "#e05c5c",
+    key: "liuweiyang", no: 9, abbr: "ly", name: "裂帛 · 柳未央", tag: "叠层 / 引爆", color: "#e05c5c",
     art: "立绘小人/9QQ.png",
     quote: "「针脚密了，你走不掉。」",
     tip: "引线贴脸叠层 → 缠丝垫层补刀 → 千丝裂帛收丝；收完清层，有 2.6 秒空窗。",
@@ -1152,9 +1236,135 @@ const CHARACTERS = {
       },
     },
   },
+  luchen: {
+    key: "luchen", no: 5, abbr: "lc", name: "残锋 · 陆沉", tag: "自伤 / 血线", color: "#c0392b",
+    art: "立绘小人/5QQ.png",
+    quote: "「疼，才记得住。」",
+    tip: "断腕压血线 → 碎锋贴脸收割 → 断岳烧到两成血再劈。血量就是伤害，也是命。",
+    basePanel: { maxHp: 1100, atk: 96, speed: 285 },      // 血是弹药库：+10% 换略钝的刀（攻击全场第二低），伤害从血线里长
+    talent: { name: "残锋", desc: "每损失 10% 最大生命：攻击 +8%（封顶 +64%）、受到伤害 −5%（封顶 −40%）" },
+    weapon: { key: "blade", name: "碎锋", tag: "贴脸扇区 · 无穿透上限", cd: 0.42, dmg: 42, range: 175, arc: 110 * DEG,
+              kind: "blade", color: "#c0392b", r: 12, knock: 0.30 },
+    tactical: "tk_rupture", ultimate: "u_duanyue",
+    lines: { 本能: { n: 5, num: 5 }, 宣泄: { n: 5, num: 5 }, 存护: { n: 5, num: 5 } },
+    state: () => ({ furyT: 0, killRef: -1, cdRefund: 0, swings: [] }),
+    hooks: {
+      hpMax: () => 1 + tierOf("lc_c5", [0.12, 0.20]),                          // 厚血
+      tkMul: () => 1 - tierOf("lc_x5", [0.20, 0.32]),                          // 速脉
+      haste: () => {                                                           // 余烈 + 余怒
+        let h = lv("lc_b3") > 0 ? lcSteps() * 0.03 : 0;
+        if (lv("lc_x3") > 0 && ST.furyT > 0) h += 0.25;
+        return h;
+      },
+      atkMul: (p) => {                                                         // 残锋（天赋）+ 砺刃
+        p *= 1 + lcSteps() * (hasCard("lc_U0") ? 0.11 : 0.08);                  // 破锋：8% → 11%
+        return p * (1 + tierOf("lc_b5", [0.10, 0.17]));
+      },
+      dmgTaken: (m) => {                                                       // 残锋（受伤阶梯）+ 硬骨 + 残躯不灭
+        m *= 1 - lcSteps() * 0.05;
+        if (lv("lc_c2") > 0) m *= 1 - tierOf("lc_c2", [0.08]);
+        if (hasCard("lc_U2") && playerShield() > 0) m *= 0.80;
+        return m;
+      },
+      mods: (w, base) => { w.arc = base.arc + (lv("lc_b4") > 0 ? 40 * DEG : 0); },   // 横斩：110° → 150°
+      tick: lcTick,
+      fireExtra: (w, a) => {                                                   // 挥砍残影：纯视觉，只写 state 字段
+        if (w.kind !== "blade") return;
+        if (ST.swings.length >= 8) ST.swings.shift();
+        ST.swings.push({ x: player.x, y: player.y, a, arc: w.arc, r: w.range, color: w.color, t: 0, dur: 0.16 });
+      },
+      onHit: (b, e, ctx) => {
+        if (b.kind !== "blade") return;
+        if (lv("lc_b1") > 0 && dist(e.x, e.y, player.x, player.y) <= 120 + e.r) ctx.dmg *= 1 + tierOf("lc_b1", [0.20]);   // 裂甲
+        if (lv("lc_x3") > 0 && ST.furyT > 0) ctx.dmg *= 1 + tierOf("lc_x3", [0.25]);                                       // 余怒
+        if (lv("lc_b2") > 0 && player.hp < CFG.player.maxHp * 0.5 && gate("饮血")) {                                       // 饮血
+          player.hp = Math.min(CFG.player.maxHp, player.hp + CFG.player.maxHp * tierOf("lc_b2", [0.004]));
+        }
+      },
+    },
+  },
+  shiyu: {
+    key: "shiyu", no: 6, abbr: "sh", name: "蹑景 · 时雨", tag: "移速 / 资源", color: "#a9c6ff",
+    art: "立绘小人/6QQ.png",
+    quote: "「再快一点，就碰不到我了。」",
+    tip: "游针边走边打 → 踏影穿身留残影 → 夜行千里 8 秒踩过去。站着只有 67，跑起来才是满配。",
+    basePanel: { maxHp: 900, atk: 100, speed: 340 },      // 全场最高移速用血量买：−10% 血、基准攻击，移速顶到面板区间上限
+    talent: { name: "影势", desc: "影势 0~100：移动 +22/秒、静止 0.6 秒后 −16/秒；≥60 移速 +6%；≥25 时射击消耗 25 强化（×1.5、穿透 +1）" },
+    weapon: { key: "needle", name: "游针", tag: "高速单针 · 移动补针", cd: 0.30, dmg: 20, speed: 1400, range: 470, pierce: 1,
+              kind: "bolt", color: "#a9c6ff", r: 10, knock: 0.10 },
+    tactical: "tk_shadow", ultimate: "u_night",
+    lines: { 本能: { n: 5, num: 5 }, 宣泄: { n: 5, num: 5 }, 存护: { n: 5, num: 5 } },
+    state: () => ({ meter: 50, px: 0, py: 0, moveT: 9, stillT: 0, nightT: 0, nightTick: 0, rescueCd: 0, shadowHasteT: 0, trail: [] }),
+    hooks: {
+      hpMax: () => 1 + tierOf("sh_c5", [0.08, 0.13]),                          // 厚影
+      tkMul: () => 1 - tierOf("sh_x5", [0.20, 0.32]),                          // 疾脉
+      speedMul: () => {                                                        // 天赋 ≥60 ＋ 夜行千里
+        let m = ST.meter >= 60 ? 1.06 : 1;
+        if (ST.nightT > 0) m *= lv("sh_x4") > 0 ? 1.40 : 1.30;
+        return m;
+      },
+      haste: () => (lv("sh_b4") > 0 && ST.shadowHasteT > 0 ? 0.25 : 0),        // 影随
+      mods: (w, base) => {                                                     // 透影（并同步已在场残影的残爆开关）
+        const all = lv("sh_b2") > 0;
+        w.pierce = base.pierce + (all ? 1 : 0);
+        w.pierceAll = all;
+        for (const a of allies.items) if (a.active && a.kind === "echo" && a.sync === 1) a.boomPct = lv("sh_c4") > 0 ? 0.30 : 0;
+      },
+      tick: shTick,
+      /* 游针的全部手感都挂在这一条：移动补针／千针夜雨扇形／影势强化／残影同步。
+       * 不能在 mods 里做——mods 只在选角与拿卡时跑一次，打一发是不会触发的。 */
+      fireExtra: (w, a, b) => {
+        if (w.key !== "needle") return;
+        const cost = lv("sh_b3") > 0 ? 20 : 25;
+        const emp = ST.meter >= cost;
+        if (emp) ST.meter -= cost;
+        const mul = emp ? (lv("sh_b3") > 0 ? 1.75 : 1.5) : 1;
+        const addP = emp ? 1 : 0;
+        const moving = ST.moveT <= (lv("sh_b4") > 0 ? 0.25 : 0.12);
+        const base = b.dmg;
+        const extras = [];
+        if (moving && hasCard("sh_U0")) {                                      // 千针夜雨：5 针扇形（针影成双 +1 根 50%）
+          for (const off of [-12, -6, 6, 12]) extras.push([off, 0.65 * mul]);
+          if (lv("sh_b1") > 0) extras.push([18, 0.5 * mul]);
+          b.dmg = base * 0.65 * mul;
+        } else if (moving) {                                                   // 移动补针
+          const k = lv("sh_b1") > 0 ? 2 : 1;
+          for (let i = 1; i <= k; i++) extras.push([i * 6, 0.5 * mul]);
+          b.dmg = base * mul;
+        } else {
+          b.dmg = base * mul;
+        }
+        b.pierce += addP;
+        for (const [off, m] of extras) {
+          const e2 = spawnBullet(w, a + off * DEG, "bolt");
+          e2.dmg = base * m;
+          e2.pierce += addP;
+        }
+        shSyncEchoes(w);
+      },
+      onFatal: () => {                                                         // 影替：替死一次，消耗最近残影
+        if (lv("sh_c2") <= 0 || ST.rescueCd > 0) return false;
+        let best = null, bd = 1e9;
+        for (const a of allies.items) {
+          if (!a.active || a.kind !== "echo" || a.sync !== 1) continue;
+          const d = dist(a.x, a.y, player.x, player.y);
+          if (d < bd) { bd = d; best = a; }
+        }
+        if (!best) return false;
+        const ex = best.x, ey = best.y;
+        best.t = 0;                                                            // 消耗该残影（残爆照常结算）
+        player.x = clampX(ex); player.y = clampY(ey);
+        player.hp = Math.round(CFG.player.maxHp * 0.25);
+        player.inv = Math.max(player.inv, 0.5);
+        ST.rescueCd = hasCard("sh_U2") ? 4 : 8;
+        addFloat(player.x, player.y - player.r - 40, "影替", curChar().color, 26);
+        return true;
+      },
+    },
+  },
 };
 for (const k in CHARACTERS) CHAR_BY_KEY[k] = CHARACTERS[k];
-const CHAR_LIST = Object.keys(CHARACTERS).map((k) => CHARACTERS[k]);
+const CHAR_LIST = Object.keys(CHARACTERS).map((k) => CHARACTERS[k]).sort((a, b) => a.no - b.no);   // 选角轮播按编号排，不按表键插入序（否则新角色永远排最后）
 const LINES = ["本能", "宣泄", "存护"];
 /* 卡号前缀里代表线的字母：sx_b1 的 b。defCards 是手写字符串传进来的，这张表让校验能对账。 */
 const LINE_LETTER = { 本能: "b", 宣泄: "x", 存护: "c" };
@@ -1254,7 +1464,7 @@ function validateFramework(problems) {
     for (const line of LINES) if (!ults.some((c) => c.base === line)) add(key + " 缺 " + line + " 线的究极卡 ⇒ ultReady 永假，该线叠满也不会置顶");
   }
   /* ---- ② 角色表：五维引用与 hook 契约 ---- */
-  const abbrUsed = Object.create(null), ultOwner = Object.create(null), tactUsed = Object.create(null), artUsed = Object.create(null);
+  const abbrUsed = Object.create(null), noUsed = Object.create(null), ultOwner = Object.create(null), tactUsed = Object.create(null), artUsed = Object.create(null);
   for (const key in CHARACTERS) {
     const ch = CHARACTERS[key];
     if (ch.key !== key) add("CHARACTERS." + key + ".key = \"" + ch.key + "\" 与表键不一致");
@@ -1266,6 +1476,9 @@ function validateFramework(problems) {
       else if (artUsed[ch.art]) add(ch.art + " 被 " + artUsed[ch.art] + " 与 " + key + " 同时引用 ⇒ 复制粘贴漏改编号");
       else artUsed[ch.art] = key;
     }
+    if (!(Number.isInteger(ch.no) && ch.no > 0)) add(key + ".no = " + ch.no + " 必须是正整数编号（选角轮播按它排序）");
+    else if (noUsed[ch.no]) add(key + ".no = " + ch.no + " 与 " + noUsed[ch.no] + " 撞号 ⇒ 选角顺序不稳定");
+    else noUsed[ch.no] = key;
     tactUsed[ch.tactical] = key;
     if (!TACTICALS[ch.tactical]) add(key + ".tactical = \"" + ch.tactical + "\" 不在 TACTICALS 里");
     const u = ULT_BY_ID[ch.ultimate];
@@ -1281,8 +1494,10 @@ function validateFramework(problems) {
       if (!(v >= lo && v <= hi)) add(key + ".basePanel." + f + " = " + v + " 出界（允许 " + lo + "~" + hi + "）：三轴经 applyPanel 原样写进 CFG.player，越界改的是手感硬规则，要抬区间先改定稿");
     }
     if (!(ch.weapon.key in CFG.weapons)) add(key + ".weapon.key = \"" + ch.weapon.key + "\" 不在 CFG.weapons ⇒ 弹道与绘制按武器键分派，读空只掉手感不掉报错");
-    // 引线是命中扫描线，没有弹速；它多一个判定半宽 halfW。其余武器四项都要正数
-    const wFields = ch.weapon.kind === "thread" ? ["cd", "dmg", "range", "halfW"] : ["cd", "dmg", "speed", "range"];
+    // 引线是命中扫描线，没有弹速；它多一个判定半宽 halfW。碎锋是扇区近战，同样没有弹速，多一个张角 arc。其余武器四项都要正数
+    const wFields = ch.weapon.kind === "thread" ? ["cd", "dmg", "range", "halfW"]
+      : ch.weapon.kind === "blade" ? ["cd", "dmg", "range", "arc"]
+      : ["cd", "dmg", "speed", "range"];
     for (const f of wFields) if (!(ch.weapon[f] > 0)) add(key + ".weapon." + f + " = " + ch.weapon[f] + " 必须是正数");
     if (ch.hooks.dodge) {
       const t = ch.talent;
@@ -1787,6 +2002,171 @@ function lwTick(wdt) {
     if (p.t <= 0) { addFloat(p.x, p.y, p.text, p.color, p.size); ST.silkPops.splice(i, 1); }
   }
 }
+
+/* ---- 残锋 / 断腕 / 断岳（陆沉私有子系统）
+ * 自伤不走 damagePlayer：它是"代价"不是"受击"——不吃减伤/闪避/无敌帧，也不触发 onDamaged（淬刃式反伤不能白嫖）。
+ * 血线阶梯统一走 lcSteps：+1e-9 修 220/1100 这类浮点边界，保证两成血线恒为第 8 档（472 的读数依赖它）。 */
+const lcSteps = () => Math.floor(clamp(1 - player.hp / CFG.player.maxHp, 0, 0.8) * 10 + 1e-9);
+function lcBurn(pct) {                                        // 自烧：只降不升、不致死（保底 1 血），返回实际损失
+  const before = player.hp;
+  player.hp = Math.max(1, player.hp - CFG.player.maxHp * pct);
+  return before - player.hp;
+}
+function lcBloodLoss(actual) {                                // 失血轴（存护线）：只认断腕的实际损失，断岳的烧血不触发
+  if (!(actual > 0) || !gate("失血")) return;
+  if (lv("lc_c4") > 0) {                                      // 血甲：实损 ×250% 护盾，上限 30%/45% 最大生命，3 秒
+    const cap = CFG.player.maxHp * (hasCard("lc_U2") ? 0.45 : 0.30);
+    player.shield = Math.max(player.shield, Math.min(cap, actual * tierOf("lc_c4", [2.5])));
+    player.shieldT = Math.max(player.shieldT, 3);
+  }
+  if (lv("lc_c3") > 0) {                                      // 溅血：实损 ×100% 真伤，220 半径
+    enemies.each((e) => {
+      if (e.hp <= 0 || e.charmed > 0) return;
+      if (dist(e.x, e.y, player.x, player.y) > 220 + e.r) return;
+      damageEnemy(e, actual * tierOf("lc_c3", [1.0]), { trueDmg: true, noPassives: true, channel: CH.DIRECT });
+    });
+  }
+}
+/* 断腕：已损比读在烧血之前（满血这一刀恒为 0.6 系数＝58），付完血再结算；失血收益排在伤害之后 */
+function castRupture() {
+  const lost = clamp(1 - player.hp / CFG.player.maxHp, 0, 0.8);
+  const pow = attackPower();
+  const actual = lcBurn(lv("lc_x4") > 0 ? 0.14 : 0.08);       // 饮鸩：8% → 14%
+  const a0 = player.aim, R = 260, HA = 60 * DEG;
+  let dmg = pow * (0.6 + 2.0 * lost);
+  if (lv("lc_x4") > 0) dmg *= 1.6;                            // 饮鸩：伤害 +60%
+  let hit = 0;
+  enemies.each((e) => {
+    if (e.hp <= 0 || e.charmed > 0) return;
+    if (!sectorHit(player.x, player.y, a0, HA, R, e)) return;
+    let d = dmg;
+    if (lv("lc_x2") > 0 && e.hp < e.maxHp * 0.3) d *= 1 + tierOf("lc_x2", [0.4]);   // 喷涌
+    damageEnemy(e, d, { crit: true, basic: true, sx: player.x, sy: player.y,
+      knock: 0.35, kx: Math.cos(a0), ky: Math.sin(a0), channel: CH.DIRECT });
+    hit++;
+  });
+  if (hit >= 2 && lv("lc_x1") > 0) ST.cdRefund = Math.max(ST.cdRefund, tierOf("lc_x1", [4]));   // 连断：延后一拍返还
+  lcBloodLoss(actual);
+  if (ST.swings.length >= 8) ST.swings.shift();
+  ST.swings.push({ x: player.x, y: player.y, a: a0, arc: 120 * DEG, r: R, color: "#c0392b", t: 0, dur: 0.22 });
+  return true;
+}
+/* 断腕/断岳的计时、连断返还、裹伤击杀回血 */
+function lcTick(wdt) {
+  if (ST.furyT > 0) ST.furyT = Math.max(0, ST.furyT - wdt);   // 余怒窗口
+  for (let i = ST.swings.length - 1; i >= 0; i--) {
+    const s = ST.swings[i]; s.t += wdt;
+    if (s.t >= s.dur) ST.swings.splice(i, 1);
+  }
+  if (ST.cdRefund > 0) {                                      // castSlot 在 cast 返回之后才写 CD，所以返还必须延后一拍
+    if ((G.cd.tk_rupture || 0) > 0) G.cd.tk_rupture = Math.max(0, G.cd.tk_rupture - ST.cdRefund);
+    ST.cdRefund = 0;
+  }
+  if (ST.killRef < 0) ST.killRef = G.kills;                   // 首帧只建基线：上一局的击杀数不算成回血
+  else if (G.kills > ST.killRef) {
+    const n = G.kills - ST.killRef;
+    ST.killRef = G.kills;
+    if (lv("lc_c1") > 0) player.hp = Math.min(CFG.player.maxHp, player.hp + CFG.player.maxHp * tierOf("lc_c1", [0.015]) * n);   // 裹伤
+  }
+}
+
+/* ---- ⑥ 蹑景 · 时雨：影势 / 残影 / 踏影 ----
+ * 残影是"同步型"从者：不自动索敌，只在玩家开火那一拍各打一针（由 fireExtra 调 shSyncEchoes）。
+ * 引擎侧只认 al.sync（闸门）与 al.boomPct／al.boomR（消失爆炸），不认识本角色卡号。 */
+const shEchoCap = () => 1 + (lv("sh_x3") > 0 ? 1 : 0) + (ST.nightT > 0 ? 1 : 0);
+function shEchoAt(x, y) {                                     // 生成一道残影；到上限则最老那道立即到期（残爆照常结算）
+  let oldest = null, n = 0;
+  for (const a of allies.items) {
+    if (!a.active || a.kind !== "echo" || a.sync !== 1) continue;
+    n++;
+    if (!oldest || a.t < oldest.t) oldest = a;
+  }
+  if (n >= shEchoCap() && oldest) oldest.t = 0;
+  const e = allies.obtain();
+  if (!e) return null;
+  e.kind = "echo"; e.sync = 1;
+  e.x = x; e.y = y; e.r = 20; e.ang = 0;
+  e.life = 2.5; e.t = 2.5; e.cd = 0; e.dmgPct = 0; e.follow = false;
+  e.boomR = 80; e.boomPct = lv("sh_c4") > 0 ? 0.30 : 0;
+  return e;
+}
+function shSyncEchoes(w) {                                    // 玩家开火 ⇒ 每道残影对 380 内最近敌人补一针
+  const pct = lv("sh_x2") > 0 ? 0.35 : 0.25;
+  const cd0 = lv("sh_x2") > 0 ? 0.35 : 0.5;
+  const dmg = scaleAtk(w.dmg) * pct;
+  for (const al of allies.items) {
+    if (!al.active || al.kind !== "echo" || al.sync !== 1 || al.cd > 0) continue;
+    const t = nearestEnemy(al.x, al.y, 380);
+    if (!t) continue;
+    al.cd = cd0;
+    al.ang = Math.atan2(t.y - al.y, t.x - al.x);
+    damageEnemy(t, dmg, { ally: true, channel: CH.SUMMON, sx: al.x, sy: al.y });
+    if (lv("sh_c3") > 0 && gate("摄魂")) player.hp = Math.min(CFG.player.maxHp, player.hp + CFG.player.maxHp * 0.005);
+    spawnParticle(t.x, t.y, 0, 0, 0.18, 5, "#a9c6ff");
+  }
+}
+function castShadow() {                                       // 战术技·踏影：180px / 0.18 秒，全程无敌
+  const mv = moveVector();
+  const ang = (mv.len > 0.1) ? Math.atan2(mv.y, mv.x) : player.aim;
+  const ex = player.x, ey = player.y;
+  player.dashT = 0.18; player.dashAng = ang; player.dashSpeed = 180 / 0.18;
+  player.inv = Math.max(player.inv, 0.2);                     // 拍板：0.2 秒无敌覆盖整个 0.18 秒位移
+  ST.meter = Math.min(100, ST.meter + 35);
+  if (lv("sh_b4") > 0) ST.shadowHasteT = 2;                   // 影随：踏影后 2 秒攻速 +25%
+  shEchoAt(ex, ey);
+  const tx = ex + Math.cos(ang) * 180, ty = ey + Math.sin(ang) * 180;
+  if (lv("sh_x1") > 0) {                                      // 影缚：路径两侧 40 内的敌人减速 40%
+    enemies.each((e) => {
+      if (e.hp <= 0 || e.charmed > 0) return;
+      if (distSeg(e.x, e.y, ex, ey, tx, ty) > 40 + e.r) return;
+      slowHard(e, 0.40, 1.2);
+    });
+  }
+  if (lv("sh_c1") > 0) {                                      // 薄暮：8%（影代身 16%）最大生命护盾，刷新不叠加
+    const pct = hasCard("sh_U2") ? 0.16 : 0.08;
+    player.shield = Math.max(player.shield, CFG.player.maxHp * pct);
+    player.shieldT = Math.max(player.shieldT, 3);
+  }
+  for (let i = 0; i < 8; i++) {
+    const a2 = rand(0, TAU), sp = rand(40, 160);
+    spawnParticle(ex, ey, Math.cos(a2) * sp, Math.sin(a2) * sp, 0.28, 4, "#a9c6ff");
+  }
+  return true;
+}
+function shTick(wdt) {
+  /* 位移采样：≥40% 移速才算"在跑"——站着蹭边不该刷影势。
+   * moveT 是"移动判定窗口"（移动补针读它），stillT 才是影势衰减的闸门。 */
+  const moved = Math.hypot(player.x - ST.px, player.y - ST.py);
+  ST.px = player.x; ST.py = player.y;
+  const running = moved > Math.max(1.5, moveSpeed() * 0.4 * wdt * 0.75);
+  if (running) { ST.moveT = 0; ST.stillT = 0; ST.meter = Math.min(100, ST.meter + 22 * wdt); }
+  else {
+    ST.moveT += wdt; ST.stillT += wdt;
+    if (ST.stillT >= 0.6) ST.meter = Math.max(0, ST.meter - 16 * wdt);
+  }
+  if (ST.rescueCd > 0) ST.rescueCd = Math.max(0, ST.rescueCd - wdt);
+  if (ST.shadowHasteT > 0) ST.shadowHasteT = Math.max(0, ST.shadowHasteT - wdt);
+  if (ST.nightT > 0) {                                        // 夜行千里：影势锁满 ＋ 移动残影斩
+    ST.nightT -= wdt;
+    ST.meter = 100;
+    ST.nightTick -= wdt;
+    if (running && ST.nightTick <= 0) {
+      ST.nightTick = hasCard("sh_U1") ? 0.18 : 0.30;
+      const rr = hasCard("sh_U1") ? 112 : 70;
+      enemies.each((e) => {
+        if (e.hp <= 0 || e.charmed > 0) return;
+        if (dist(e.x, e.y, player.x, player.y) > rr + e.r) return;
+        damageEnemy(e, attackPower() * 0.35, { crit: true, channel: CH.EXPL, noPassives: true, sx: player.x, sy: player.y });
+      });
+      ST.trail.push({ x: player.x, y: player.y, r: rr, t: 0, dur: 0.35 });
+      if (ST.trail.length > 24) ST.trail.shift();
+    }
+  }
+  for (let i = ST.trail.length - 1; i >= 0; i--) {
+    const s = ST.trail[i]; s.t += wdt;
+    if (s.t >= s.dur) ST.trail.splice(i, 1);
+  }
+}
 const clampX = (v) => clamp(v, -CFG.arena.w / 2 + 60, CFG.arena.w / 2 - 60);
 const clampY = (v) => clamp(v, -CFG.arena.h / 2 + 60, CFG.arena.h / 2 - 60);
 
@@ -1924,10 +2304,43 @@ function drawZ() {
     ctx.fillStyle = "#6fe3d0";
     ctx.beginPath(); ctx.arc(player.x, player.y, 200, 0, TAU); ctx.fill();
   }
+  if (ST.swings && ST.swings.length > 0) {                    // 碎锋／断腕／断岳：扇形残影（字段只由陆沉 state() 生成）
+    ctx.save();
+    arenaPath(0);
+    ctx.clip();
+    for (const s of ST.swings) {
+      const k = clamp(s.t / s.dur, 0, 1);
+      ctx.globalAlpha = 0.45 * (1 - k);
+      ctx.strokeStyle = s.color; ctx.lineWidth = 4;
+      ctx.beginPath(); ctx.arc(s.x, s.y, s.r * 0.85, s.a - s.arc / 2, s.a + s.arc / 2); ctx.stroke();
+      ctx.globalAlpha = 0.10 * (1 - k);
+      ctx.fillStyle = s.color;
+      ctx.beginPath(); ctx.moveTo(s.x, s.y);
+      ctx.arc(s.x, s.y, s.r * 0.85, s.a - s.arc / 2, s.a + s.arc / 2);
+      ctx.closePath(); ctx.fill();
+    }
+    ctx.restore();
+  }
   if (ST.stormT > 0) {                                        // 雷神降临：全场雷暴底色
     ctx.globalAlpha = 0.08 + 0.05 * Math.sin(G.elapsed * 14);
     ctx.fillStyle = "#ffd76a";
     ctx.fillRect(-CFG.arena.w, -CFG.arena.h, CFG.arena.w * 2, CFG.arena.h * 2);
+  }
+  if (ST.trail && ST.trail.length > 0) {                      // 夜行千里：脚下残影斩（字段只由时雨 state() 生成）
+    ctx.save();
+    arenaPath(0);
+    ctx.clip();
+    for (const s of ST.trail) {
+      const k = clamp(s.t / s.dur, 0, 1);
+      const rr = s.r * (0.65 + 0.35 * k);
+      ctx.globalAlpha = 0.5 * (1 - k);
+      ctx.strokeStyle = "#a9c6ff"; ctx.lineWidth = 3;
+      ctx.beginPath(); ctx.arc(s.x, s.y, rr, 0, TAU); ctx.stroke();
+      ctx.globalAlpha = 0.12 * (1 - k);
+      ctx.fillStyle = "#a9c6ff";
+      ctx.beginPath(); ctx.arc(s.x, s.y, rr, 0, TAU); ctx.fill();
+    }
+    ctx.restore();
   }
   if (ST.dodgeT > 0) {                                        // 水膜：闪避后的减伤窗口光环（字段只由白露 state() 生成）
     ctx.globalAlpha = 0.55 * clamp(ST.dodgeT / 2, 0, 1);
@@ -2579,6 +2992,9 @@ function tryFire() {
   } else if (w.kind === "thread") {
     const b = fireThread(w, a, 1);      // 引线：不生成弹丸，一次线段判定
     hkCall("fireExtra", w, a, b);       // 双线：从身后补一条 60% 的线
+  } else if (w.kind === "blade") {
+    const b = fireBlade(w, a);          // 碎锋：身前扇区，一次判定全打
+    hkCall("fireExtra", w, a, b);       // 挥砍残影（陆沉只写视觉字段）
   } else if (w.pellets > 1) {                              // 霰弹枪扇形弹（旧武器模式；角色模式无人使用）
     for (let i = 0; i < w.pellets; i++) {
       const t = (i / (w.pellets - 1) - 0.5) * w.spread;
@@ -2645,6 +3061,39 @@ function fireThread(w, ang, mul) {
     if (G.char) hkCall("onHit", b, e, ctx);
     damageEnemy(e, ctx.dmg, { crit: true, basic: true, src: b, sx: x1, sy: y1,
       knock: 0, kx: Math.cos(ang), ky: Math.sin(ang), channel: CH.DIRECT, ignoreFront: ctx.ignoreFront });
+    if (G.char) hkCall("onHitAfter", b, e);
+  }
+  return b;
+}
+
+/* 碎锋（kind blade）：身前扇形横斩，不生成弹丸。
+ * 扇区判定＝距离 ≤ range + 敌半径 且 与施放方向夹角 ≤ arc/2，扇内有几个打几个；
+ * 逐目标走 onHit → damageEnemy → onHitAfter，与引线同一条直击契约。 */
+function sectorHit(x, y, ang, halfArc, R, e) {
+  if (dist(e.x, e.y, x, y) > R + e.r) return false;
+  let da = Math.atan2(e.y - y, e.x - x) - ang;
+  da = Math.atan2(Math.sin(da), Math.cos(da));
+  return Math.abs(da) <= halfArc;
+}
+function fireBlade(w, ang) {
+  const b = { kind: "blade", wkey: w.key, basic: true, ang, x: player.x, y: player.y, sx: player.x, sy: player.y,
+              r: w.r || 12, dmg: scaleAtk(w.dmg), hue: w.color,
+              hited: [], lineN: 0, seq: bulletSeq++, knock: w.knock || 0 };
+  const half = w.arc / 2;
+  const hits = [];
+  enemies.each((e) => {
+    if (e.hp <= 0 || e.charmed > 0) return;
+    if (!sectorHit(player.x, player.y, ang, half, w.range, e)) return;
+    hits.push(e);
+  });
+  b.lineN = hits.length;
+  for (const e of hits) {
+    if (e.hp <= 0) continue;
+    b.hited.push(e.id);
+    const ctx = { dmg: b.dmg, ignoreFront: false };
+    if (G.char) hkCall("onHit", b, e, ctx);
+    damageEnemy(e, ctx.dmg, { crit: true, basic: true, src: b, sx: player.x, sy: player.y,
+      knock: w.knock || 0, kx: Math.cos(ang), ky: Math.sin(ang), channel: CH.DIRECT, ignoreFront: ctx.ignoreFront });
     if (G.char) hkCall("onHitAfter", b, e);
   }
   return b;
@@ -2865,25 +3314,30 @@ function spawnShot(x, y, ang, speed, r, pct, hue, big, shape) {
   return b;
 }
 
-function damagePlayer(amount) {
-  if (isOver() || player.inv > 0) return;
-  if (player.blockT > 0) { resolveBlock(); return; }       // 无咎：格挡成功（格挡整套仍归无咎，白露不再碰）
+/* ---- 闪避掷骰：无敌帧内也照掷（伤害本就为零，但水膜／踏浪／滴水不侵不能因瞬步断档） ---- */
+function tryDodge() {
   // 能不能闪由数据说话：角色模式看本角色有没有填 dodge hook，旧体系仍由凌波基石门控
   const canDodge = G.char ? hkT("dodge", 0) > 0 : hasSeal("影-基石-凌波");
-  if (canDodge && Math.random() < dodgeChance()) {   // 凌波闪避（旧口径仍钳 ≤40%）
-    player.rushT = hasSmallRes("影") ? 2.5 : 2;          // 影小共鸣：移速奖励持续 2s → 2.5s
-    // 虚步：闪避成功那一次给无敌帧（0.9s，影小共鸣 1.2s）。基线（不持虚步）维持原状＝只有免疫本次伤害，不额外给帧。
-    if (hasSeal("影-生存-虚步")) player.inv = Math.max(player.inv, hasSmallRes("影") ? 1.2 : 0.9);
-    addFloat(player.x, player.y - player.r - 12, "闪避", "#6fe3d0", 22);
-    hkCall("onDodge");                               // 闪避成功之后的收益链（凌波微步／水膜／踏浪／滴水不侵／长舞）
-    if (hasLargeRes("影") && gate("影共鸣")) {           // 影大共鸣：闪避成功时遗器（大招）剩余 CD −2 秒（GATE 1s）
-      if (G.ult && G.ultCd > 0) {
-        G.ultCd = Math.max(0, G.ultCd - 2);
-        addFloat(player.x, player.y - player.r - 32, "大招 CD -2s", "#ffd76a", 20);
-      }
+  if (!canDodge || Math.random() >= dodgeChance()) return false;   // 凌波闪避（旧口径仍钳 ≤40%）
+  player.rushT = hasSmallRes("影") ? 2.5 : 2;          // 影小共鸣：移速奖励持续 2s → 2.5s
+  // 虚步：闪避成功那一次给无敌帧（0.9s，影小共鸣 1.2s）。基线（不持虚步）维持原状＝只有免疫本次伤害，不额外给帧。
+  if (hasSeal("影-生存-虚步")) player.inv = Math.max(player.inv, hasSmallRes("影") ? 1.2 : 0.9);
+  addFloat(player.x, player.y - player.r - 12, "闪避", "#6fe3d0", 22);
+  hkCall("onDodge");                               // 闪避成功之后的收益链（凌波微步／水膜／踏浪／滴水不侵／长舞）
+  if (hasLargeRes("影") && gate("影共鸣")) {           // 影大共鸣：闪避成功时遗器（大招）剩余 CD −2 秒（GATE 1s）
+    if (G.ult && G.ultCd > 0) {
+      G.ultCd = Math.max(0, G.ultCd - 2);
+      addFloat(player.x, player.y - player.r - 32, "大招 CD -2s", "#ffd76a", 20);
     }
-    return;
   }
+  return true;
+}
+
+function damagePlayer(amount) {
+  if (isOver()) return;
+  if (player.inv > 0) { tryDodge(); return; }              // 无敌帧：免伤不变，闪避照掷 ⇒ 收益链不断档（2026-11-28 拍板）
+  if (player.blockT > 0) { resolveBlock(); return; }       // 无咎：格挡成功（格挡整套仍归无咎，白露不再碰）
+  if (tryDodge()) return;
   let dmg = amount * damageTakenMult();
 
   // 不周：有盾时伤害优先由盾承担、生命不掉（吸收走 2.3 第⑤步，不进减伤乘区）
@@ -4121,6 +4575,7 @@ function sealNiejing() {                             // 蹑景：冲刺 250px + 
   player.inv = Math.max(player.inv, 0.3);            // 0.3 秒无敌帧
   const e = allies.obtain();
   e.kind = "echo";
+  e.sync = 0; e.boomPct = 0; e.boomR = 0;                // 池化复位：时雨的新字段不能漏进旧遗器残影
   e.x = ex; e.y = ey; e.r = 20; e.life = 3; e.t = 3; e.cd = 0.2; e.dmgPct = 0.5; e.follow = false;
   // 影缠：冲刺路径（起点→250px 终点）两侧的敌人定身 0.6 秒，每目标每 3 秒；BOSS 走 applyRoot 自动转减速
   if (hasSeal("影-控制-影缠")) {
@@ -4277,6 +4732,18 @@ function updateAllies(wdt) {
   allies.each((al) => {
     al.t -= wdt;
     if (al.t <= 0) {
+      // 残影自带爆炸：字段由角色创建时写入（al.boomPct / al.boomR），引擎不认识任何卡号
+      if (al.kind === "echo" && al.boomPct > 0) {
+        enemies.each((e) => {
+          if (e.hp <= 0 || e.charmed > 0) return;
+          if (dist(e.x, e.y, al.x, al.y) > (al.boomR || 150) + e.r) return;
+          damageEnemy(e, attackPower() * al.boomPct, { crit: true, channel: CH.EXPL, noPassives: true, sx: al.x, sy: al.y });
+        });
+        for (let i = 0; i < 10; i++) {
+          const ang = rand(0, TAU), sp = rand(60, 220);
+          spawnParticle(al.x, al.y, Math.cos(ang) * sp, Math.sin(ang) * sp, 0.3, 4, "#a9c6ff");
+        }
+      }
       // 影爆：残影消失时 150 半径 60% 攻击爆炸（爆炸通道 noPassives、逐目标判暴）
       if (al.kind === "echo" && hasSeal("影-输出-影爆")) {
         const resMul = hasSmallRes("枢") ? 1.20 : 1;       // 召唤物全体系伤害：枢小共鸣 +20%（残影也是从者）
@@ -4319,6 +4786,7 @@ function updateAllies(wdt) {
     }
     al.cd -= wdt;
     if (al.cd > 0) return;
+    if (al.kind === "echo" && al.sync === 1) return;   // 同步型残影只跟玩家开火，绝不自动索敌
     const range = al.kind === "turret" ? 520 : al.kind === "ranger" ? 620 : al.kind === "brute" ? 90 : 460;
     const t = nearestEnemy(al.x, al.y, range);
     if (!t) return;
@@ -4580,7 +5048,7 @@ function ultVortexStep(f, wdt) {
 }
 
 // 掷星：0.9 秒落 10 颗（连发 5 → 2），落点半径 110、60% 真伤、击退值 1.2
-/* ---- v0.4 执念版：三角色专属大招（注册进同一套遗器管线，因此大招键／CD 环／拖拽瞄准／键盘 X 全部零改动） ---- */
+/* ---- v0.4 执念版：角色专属大招（注册进同一套遗器管线，因此大招键／CD 环／拖拽瞄准／键盘 X 全部零改动） ---- */
 
 // 沈霄【天雷引】：锁定全场逐道落雷。密雷改道数，雷神降临改为全屏持续雷暴。
 function thunderHit(x, y, pow) {
@@ -4679,6 +5147,41 @@ ULT_FNS.u_qiansi = function () {
     if ((G.cd.tk_silk || 0) > 0) G.cd.tk_silk = Math.max(0, G.cd.tk_silk - Math.min(4, settled));
   }
   G.shake = Math.min(0.6, G.shake + 0.3);
+};
+
+// 陆沉【断岳】：先把自己烧到两成血线（只降不升、不致死），再结算 270°/320 真伤；随后给 25% 最大生命护盾
+ULT_FNS.u_duanyue = function () {
+  const capHp = CFG.player.maxHp * 0.2;
+  if (player.hp > capHp) player.hp = capHp;                   // 只降不升；已低于两成就保持原样
+  const a0 = player.aim;
+  const HA = (hasCard("lc_U1") ? 180 : 135) * DEG;            // 斩尽：270° → 360°
+  const R = hasCard("lc_U1") ? 400 : 320;
+  let hits = 0;
+  enemies.each((e) => {
+    if (e.hp <= 0 || e.charmed > 0) return;
+    if (!sectorHit(player.x, player.y, a0, HA, R, e)) return;
+    hits++;
+    damageEnemy(e, attackPower() * 3.0, { trueDmg: true, noPassives: true, ult: true, channel: CH.DIRECT });
+  });
+  if (hasCard("lc_U1") && hits > 0) {                         // 斩尽：每命中 1 名回复 2%，单次上限 10%
+    const heal = CFG.player.maxHp * Math.min(0.10, 0.02 * hits);
+    player.hp = Math.min(CFG.player.maxHp, player.hp + heal);
+    addFloat(player.x, player.y - player.r - 20, "+" + Math.round(heal), "#5fd9b0", 22);
+  }
+  player.shield = Math.max(player.shield, CFG.player.maxHp * (hasCard("lc_U2") ? 0.40 : 0.25));   // 残躯不灭：25% → 40%
+  player.shieldT = Math.max(player.shieldT, 5);
+  if (lv("lc_x3") > 0) ST.furyT = 4;                          // 余怒：断岳后 4 秒碎锋增伤/加攻速
+  if (ST.swings.length >= 8) ST.swings.shift();
+  ST.swings.push({ x: player.x, y: player.y, a: a0, arc: HA * 2, r: R, color: "#ff7a6b", t: 0, dur: 0.3 });
+};
+
+// 时雨【夜行千里】：8 秒（长夜 9.5 秒）移速 +30%（+40%），影势锁定满；移动留下残影斩（由 shTick 逐拍结算）
+ULT_FNS.u_night = function () {
+  ST.nightT = 8 + (lv("sh_x4") > 0 ? 1.5 : 0);
+  ST.nightTick = 0;
+  ST.meter = 100;
+  addFloat(player.x, player.y - player.r - 60, "夜行千里", "#a9c6ff", 28);
+  return;
 };
 
 ULT_FNS.zhixing = function (r) {
@@ -6660,6 +7163,16 @@ function drawPlayer() {
       ctx.beginPath(); ctx.arc(player.x, player.y, player.r + 14, a0, a0 + TAU / 9); ctx.stroke();
     }
   }
+  if (ST.meter !== undefined) {                        // 通用资源弧：state 里有 meter 字段的角色才画（颜色取角色 color）
+    const ch0 = curChar();
+    const k = clamp(ST.meter / 100, 0, 1);
+    ctx.save();
+    ctx.globalAlpha = 0.55 + 0.35 * (k >= 1 ? 0.5 + 0.5 * Math.sin(G.elapsed * 10) : k);
+    ctx.strokeStyle = ch0 ? ch0.color : "#a9c6ff";
+    ctx.lineWidth = 4;
+    ctx.beginPath(); ctx.arc(player.x, player.y, player.r + 15, -Math.PI / 2, -Math.PI / 2 + TAU * k); ctx.stroke();
+    ctx.restore();
+  }
 
   ctx.translate(player.x, player.y);
   const body = player.flash > 0 ? "#ffffff" : "#6fb4ff";
@@ -6670,8 +7183,8 @@ function drawPlayer() {
     const dw = pspr.naturalWidth * s, dh = pspr.naturalHeight * s;
     ctx.save();
     ctx.scale(player.face, 1);
-    ctx.drawImage(pspr, -dw / 2, -dh / 2, dw, dh);
-    if (body === "#ffffff") { const sil = silhouetteOf(akey, "#ffffff"); if (sil) ctx.drawImage(sil, -dw / 2, -dh / 2, dw, dh); }
+    ctx.drawImage(pspr, -dw / 2, -dh * PLAYER_ANCHOR_Y, dw, dh);
+    if (body === "#ffffff") { const sil = silhouetteOf(akey, "#ffffff"); if (sil) ctx.drawImage(sil, -dw / 2, -dh * PLAYER_ANCHOR_Y, dw, dh); }
     ctx.restore();
   } else {
     ctx.save();
@@ -6901,6 +7414,15 @@ function drawTouchUI() {
       ctx.beginPath();
       ctx.moveTo(player.x, player.y);
       ctx.lineTo(player.x + Math.cos(a) * w.range, player.y + Math.sin(a) * w.range);
+      ctx.stroke();
+    } else if (w.kind === "blade") {                     // 碎锋预览：与结算同源的扇区
+      ctx.fillStyle = "rgba(192,57,43,0.10)";
+      ctx.beginPath();
+      ctx.moveTo(player.x, player.y);
+      ctx.arc(player.x, player.y, w.range, a - w.arc / 2, a + w.arc / 2);
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = "rgba(192,57,43,0.32)";
       ctx.stroke();
     } else if (w.pellets > 1) {
       ctx.fillStyle = "rgba(255,154,92,0.12)";
@@ -7508,6 +8030,8 @@ window.__game = {
   applyHpMax, applyWeaponMods, applyPanel, resetST, tierOf, hasCard, curChar,
   netZap, updateNets, updateSplashes, updateMines, mineBoom, burnAt, updateBurn, sxTick, blTick, mdTick, arcJump, airdrop, detonateAllMines,
   fireThread, segDist, castSilk, lwTick, lyAddLayer,   // 引线／缠丝／裂帛：读数与手感验证要能直接驱动
+  fireBlade, sectorHit, castRupture, lcTick, lcSteps, lcBurn, lcBloodLoss,   // 碎锋／断腕／断岳：扇区与失血轴要能直接驱动
+  castShadow, shTick, shEchoAt, shEchoCap, shSyncEchoes, updateAllies,   // 踏影／影势／同步残影：位移资源与残影补针要能直接驱动
   updateZ,                                            // 私有子系统逐帧函数直连：对账卡面数值时绕开波次生成，保证读数可复现
   giveUlt: (id) => { G.ult = ULT_BY_ID[id]; G.ultCdBase = G.ult.cd; G.ultCd = 0; G.pendingUltPick = false; },
   titleBtnRect, pauseBtnRect, pauseMenuRects, inRect,
