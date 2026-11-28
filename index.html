@@ -6,7 +6,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="theme-color" content="#07080c">
-<title>末环幸存者</title>
+<title>环陨纪元 · RingfallEra</title>
 <style>
   html,body{margin:0;padding:0;height:100%;background:#07080c;overflow:hidden;
     touch-action:none;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent;
@@ -21,7 +21,7 @@
 (function () {
 
 /* ============================================================
-   《末环幸存者》
+   《环陨纪元 RingfallEra》
    范围：批次1 全部 + 初始武器四选一与四把弹道 / 刻印数据层20项 /
         安全期三选一弹窗 / 主动槽·CD·盈箧第3槽 / 被动叠加与限频
    数值取自《核心设计定稿 v2.2》第一、二、三、四、五、六、十、十一节
@@ -63,6 +63,9 @@ const SPRITES_B64 = {
 };
 const SPRITES = {};
 for (const k in SPRITES_B64) { const im = new Image(); im.src = SPRITES_B64[k]; SPRITES[k] = im; }
+/* 标题页封面走随包相对路径（2.2 MB，内联会把单文件再撑 3 MB）；未就绪时 drawTitle 只画暗底与标题字 */
+SPRITES.cover = new Image();
+SPRITES.cover.src = encodeURI("封面.png");
 /* 角色立绘改走随包相对路径，不再内联：20 张 1328×1328 透明底 PNG 的 base64 会把单文件撑到 21 MB。
  * 键名 "char_"+key 进同一张 SPRITES，受击白闪因此能直接复用 silhouetteOf；图未就绪时所有调用点照旧走几何兜底。 */
 function loadCharArt(ch) {
@@ -738,7 +741,7 @@ const ULTIMATES = [
   { id: "u_duanyue", name: "断岳", full: "断岳", cd: 18, color: "#c0392b", charOnly: true,
     desc: "先烧到两成血线，再对 270°/320 造成真伤；随后获得 25% 最大生命护盾 5 秒" },
   { id: "u_night", name: "夜行千里", full: "夜行千里", cd: 22, color: "#a9c6ff", charOnly: true,
-    desc: "8 秒：移速 +30%，影势锁定满；移动时每 0.3 秒对 70 范围造成 35% 攻击伤害，残影上限 +1" },
+    desc: "8 秒：移速 +30%，影势锁定满；移动时每 0.3 秒对 300 范围造成 35% 攻击伤害，残影上限 +1" },
 ];
 const ULT_BY_ID = Object.create(null);
 for (const r of ULTIMATES) ULT_BY_ID[r.id] = r;
@@ -956,7 +959,7 @@ CARD.lc_U2 = { id: "lc_U2", char: "luchen", line: "究极", base: "存护", name
 CARD.sh_U0 = { id: "sh_U0", char: "shiyu", line: "究极", base: "本能", name: "千针夜雨", max: 1, ult: true,
   d: ["移动中射击变为 5 针扇形（±12°，各 65%）；针影成双再 +1 根（50%）"] };
 CARD.sh_U1 = { id: "sh_U1", char: "shiyu", line: "究极", base: "宣泄", name: "影海", max: 1, ult: true,
-  d: ["夜行千里的残影斩间隔 0.3 → 0.18 秒，半径 70 → 112"] };
+  d: ["夜行千里的残影斩间隔 0.3 → 0.18 秒，半径 300 → 480"] };
 CARD.sh_U2 = { id: "sh_U2", char: "shiyu", line: "究极", base: "存护", name: "影代身", max: 1, ult: true,
   d: ["影替内置 8 → 4 秒；薄暮护盾 8% → 16%"] };
 
@@ -2152,7 +2155,7 @@ function shTick(wdt) {
     ST.nightTick -= wdt;
     if (running && ST.nightTick <= 0) {
       ST.nightTick = hasCard("sh_U1") ? 0.18 : 0.30;
-      const rr = hasCard("sh_U1") ? 112 : 70;
+      const rr = hasCard("sh_U1") ? 480 : 300;
       enemies.each((e) => {
         if (e.hp <= 0 || e.charmed > 0) return;
         if (dist(e.x, e.y, player.x, player.y) > rr + e.r) return;
@@ -2373,7 +2376,11 @@ let titleBtnState = "normal";
 let endBtnState = "normal";                    // 结算按钮：normal / hover / press
 const PAUSE_SIZE = 44;
 const pauseBtnRect = () => ({ x: vw - SAFE.r - PAUSE_SIZE, y: 52 + SAFE.t, w: PAUSE_SIZE, h: PAUSE_SIZE });
-const titleBtnRect = () => ({ x: (vw - 324) / 2, y: vh * 0.70, w: 324, h: 92 });
+// 标题页按钮＝封面底部空徽章：宽按 16:9 基准量（宽屏不随 vw 一起拉宽），纵向贴徽章 0.86~0.928
+const titleBtnRect = () => {
+  const u = Math.min(vw, vh * 16 / 9);
+  return { x: (vw - u * 0.24) / 2, y: vh * 0.86, w: u * 0.24, h: vh * 0.068 };
+};
 // 结算面板的「重新开始」按钮：唯一的重开入口（点空白不再响应，防误触）
 const END_BTN = { w: 230, h: 56 };
 const endBtnRect = () => ({ x: (vw - END_BTN.w) / 2, y: vh / 2 + 44, w: END_BTN.w, h: END_BTN.h });
@@ -7883,26 +7890,35 @@ function drawEndPanel() {                       // 第 20 项（拍板 A）：�
 
 function drawTitle() {
   screenSpace();
+  ctx.fillStyle = "#07080c";
+  ctx.fillRect(0, 0, vw, vh);
   const cover = SPRITES.cover;
-  if (cover && cover.complete && cover.naturalWidth > 0) {
-    ctx.drawImage(cover, 0, 0, vw, vh);
-  } else {
-    ctx.fillStyle = "#0a0e1a";
-    ctx.fillRect(0, 0, vw, vh);
-  }
+  if (cover && cover.complete && cover.naturalWidth > 0) ctx.drawImage(cover, 0, 0, vw, vh);   // 封面 16:9 直接铺满：宽屏只轻微横向拉伸，横幅／徽章位置因此恒定
+
+  // 标题写进封面自带的顶部横幅，英文副名落在下方的暗烟带上；无封面时同一套字落在暗底，位置不动
+  const u = Math.min(vh, vw * 9 / 16);                        // 字号单位取 16:9 等效短边：宽屏不随 vw 放大
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.lineJoin = "round";
+  ctx.strokeStyle = "rgba(6,4,12,0.88)";
+  ctx.lineWidth = Math.max(4, u * 0.006);
+  ctx.font = "800 " + Math.round(u * 0.06) + "px system-ui,sans-serif";
+  ctx.strokeText("环陨纪元", vw / 2, vh * 0.112);
+  ctx.fillStyle = "#f3ecdb";
+  ctx.fillText("环陨纪元", vw / 2, vh * 0.112);
+  ctx.font = "600 " + Math.round(u * 0.022) + "px system-ui,sans-serif";
+  ctx.fillStyle = "rgba(216,199,162,0.92)";
+  ctx.fillText("R I N G F A L L   E R A", vw / 2, vh * 0.197);
+
   const b = titleBtnRect();
-  const key = titleBtnState === "press" ? "btnPress" : titleBtnState === "hover" ? "btnHover" : "btnNormal";
-  const img = SPRITES[key];
-  if (img && img.complete && img.naturalWidth > 0) {
-    ctx.drawImage(img, b.x - 30, b.y - 30, 384, 152);
-  } else {
-    ctx.fillStyle = "#1c2848";
-    roundRect(b.x, b.y, b.w, b.h, 14); ctx.fill();
-    ctx.fillStyle = "#f0f6ff";
-    ctx.font = "700 37px system-ui,sans-serif";
-    ctx.textAlign = "center"; ctx.textBaseline = "middle";
-    ctx.fillText("开始游戏", b.x + b.w / 2, b.y + b.h / 2);
-  }
+  ctx.fillStyle = titleBtnState === "press" ? "rgba(26,18,34,0.9)" : titleBtnState === "hover" ? "rgba(32,24,44,0.75)" : "rgba(12,10,20,0.55)";
+  roundRect(b.x, b.y, b.w, b.h, 10); ctx.fill();
+  ctx.strokeStyle = titleBtnState === "press" ? "rgba(243,236,219,0.95)" : "rgba(199,181,140,0.75)";
+  ctx.lineWidth = 2;
+  roundRect(b.x, b.y, b.w, b.h, 10); ctx.stroke();
+  ctx.fillStyle = "#f3ecdb";
+  ctx.font = "700 " + Math.round(b.h * 0.42) + "px system-ui,sans-serif";
+  ctx.fillText("开 始 游 戏", b.x + b.w / 2, b.y + b.h / 2);
 }
 
 function drawPauseBtn() {
