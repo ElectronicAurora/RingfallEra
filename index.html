@@ -739,7 +739,7 @@ const ULTIMATES = [
   { id: "u_qiansi", name: "千丝裂帛", full: "千丝裂帛", cd: 20, color: "#e05c5c", charOnly: true,
     desc: "场上带丝目标按层数各结算 5 轮 45% 真伤后清层；无人带丝不消耗 CD" },
   { id: "u_duanyue", name: "断岳", full: "断岳", cd: 18, color: "#c0392b", charOnly: true,
-    desc: "先烧到两成血线，再对 270°/320 造成真伤；随后获得 25% 最大生命护盾 5 秒" },
+    desc: "先烧到两成血线，再对 270°/320 造成真伤；随后获得 25% 最大生命护盾（无时限，只被击破）" },
   { id: "u_night", name: "夜行千里", full: "夜行千里", cd: 22, color: "#a9c6ff", charOnly: true,
     desc: "8 秒：移速 +30%，影势锁定满；移动时每 0.3 秒自动向最近敌人打出剑气半月斩（射程 900，无限穿透，70% 攻击伤害），残影上限 +1" },
 ];
@@ -858,7 +858,7 @@ defCards("modou", "存护", "md_c", 5, [
 
 /* ---- ⑨ 裂帛 · 柳未央 ---- */
 defCards("liuweiyang", "本能", "ly_b", 5, [
-  ["双线", "每第 3 发普攻从身后再拉一条线（60% 伤害，同样叠层）"],
+  ["三线", "普攻变为正面扇形三线：中线 100%，两侧各 60%（±12°），三线均叠层"],
   ["缠足", "普攻命中减速 25%，持续 1.5 秒"],
   ["削骨", "对 ≥3 层裂帛的敌人，普攻伤害 +25%"],
   ["结网", "一条线命中 ≥3 名敌人时，每个目标额外 +1 层裂帛（每目标 1 秒一次）"],
@@ -1209,9 +1209,10 @@ const CHARACTERS = {
       atkMul: (p) => p * (1 + tierOf("ly_b5", [0.12, 0.20])),                  // 淬丝
       speedMul: () => (hasCard("ly_U2") && playerShield() > 0 ? 1.15 : 1),     // 化帛为甲：护盾期间移速 +15%
       tick: lwTick,
-      fireExtra: (w, a) => {                                                   // 双线：每第 3 发从身后补一条 60% 线
-        if (lv("ly_b1") <= 0 || ST.fireTick % 3 !== 0) return;
-        fireThread(w, a + Math.PI, 0.6);
+      fireExtra: (w, a) => {                                                   // 三线：每发在正面两翼各补一条 60% 线（±12°，同样叠层）
+        if (lv("ly_b1") <= 0) return;
+        fireThread(w, a - 12 * DEG, 0.6);
+        fireThread(w, a + 12 * DEG, 0.6);
       },
       onHit: (b, e, ctx) => {
         if (b.kind !== "thread") return;                                       // 她只有引线这一种普攻
@@ -1986,7 +1987,7 @@ function lwTick(wdt) {
   }
   if (ST.silkT > 0) ST.silkT -= wdt;
   if (ST.silkFxT > 0) ST.silkFxT -= wdt;
-  /* 饮帛：这一发线（含双线的后一条）的最高层数在帧末结算一次——全局 0.6 秒闸门。
+  /* 饮帛：这一发线（含三线的两翼）的最高层数在帧末结算一次——全局 0.6 秒闸门。
    * 不在第一个目标命中时就结算，否则"先打到的目标层少"会少回血。 */
   if (ST.lyMax > 0) {
     const n = ST.lyMax, full = ST.lyFull;
@@ -2986,7 +2987,7 @@ function tryFire() {
     hkCall("fireRingExtra", w, a);      // 追加外侧环刃（双潮）
   } else if (w.kind === "thread") {
     const b = fireThread(w, a, 1);      // 引线：不生成弹丸，一次线段判定
-    hkCall("fireExtra", w, a, b);       // 双线：从身后补一条 60% 的线
+    hkCall("fireExtra", w, a, b);       // 三线：正面两翼各补一条 60% 的线
   } else if (w.kind === "blade") {
     const b = fireBlade(w, a);          // 碎锋：身前扇区，一次判定全打
     hkCall("fireExtra", w, a, b);       // 挥砍残影（陆沉只写视觉字段）
@@ -3348,6 +3349,7 @@ function damagePlayer(amount) {
   if (effShield > 0) {
     const absorbed = Math.min(effShield, dmg);
     if (player.ward >= player.shield) player.ward -= absorbed; else player.shield -= absorbed;
+    if (player.shield <= 0) { player.shield = 0; player.shieldT = 0; }   // 击破复位：无时限标记不留给后续限时盾（血甲 3 秒等）
     dmg -= absorbed;
     if (absorbed > 0) addFloat(player.x, player.y - player.r, "-" + Math.round(absorbed), "#5fd9b0", 22);
     if (dmg <= 0) { player.inv = CFG.player.iframes; return; }
@@ -5144,7 +5146,7 @@ ULT_FNS.u_qiansi = function () {
   G.shake = Math.min(0.6, G.shake + 0.3);
 };
 
-// 陆沉【断岳】：先把自己烧到两成血线（只降不升、不致死），再结算 270°/320 真伤；随后给 25% 最大生命护盾
+// 陆沉【断岳】：先把自己烧到两成血线（只降不升、不致死），再结算 270°/320 真伤；随后给 25% 最大生命护盾（无时限，只被伤害击破）
 ULT_FNS.u_duanyue = function () {
   const capHp = CFG.player.maxHp * 0.2;
   if (player.hp > capHp) player.hp = capHp;                   // 只降不升；已低于两成就保持原样
@@ -5164,7 +5166,7 @@ ULT_FNS.u_duanyue = function () {
     addFloat(player.x, player.y - player.r - 20, "+" + Math.round(heal), "#5fd9b0", 22);
   }
   player.shield = Math.max(player.shield, CFG.player.maxHp * (hasCard("lc_U2") ? 0.40 : 0.25));   // 残躯不灭：25% → 40%
-  player.shieldT = Math.max(player.shieldT, 5);
+  player.shieldT = Infinity;                                  // 无时限：不吃护盾计时，打空时由 damagePlayer 销号（见击破复位）
   if (lv("lc_x3") > 0) ST.furyT = 4;                          // 余怒：断岳后 4 秒碎锋增伤/加攻速
   if (ST.swings.length >= 8) ST.swings.shift();
   ST.swings.push({ x: player.x, y: player.y, a: a0, arc: HA * 2, r: R, color: "#ff7a6b", t: 0, dur: 0.3 });
@@ -8033,7 +8035,7 @@ window.__game = {
   input, attackBtn, skillKeys, ultKey,
   SAFE, safeProbe, moveHint,                             // 第 21 项：安全区探针要能在测试里喂假值
   pBullets, eBullets, enemies, allies, anchors, warnings, parts, floats, orbs, ultFx,
-  reset, resize, damagePlayer, tryFire, castSlot, gainSeal, openPick, pickTapIndex, validateContent,   // 第 30 项：填表期要能在测试里注入错误种类复现报错
+  reset, resize, update, damagePlayer, tryFire, castSlot, gainSeal, openPick, pickTapIndex, validateContent,   // 第 30 项：填表期要能在测试里注入错误种类复现报错；update 直出：计时类（护盾到点）要能逐帧驱动
   killEnemy, materialize,                                       // 第18项复测要能直接击杀一只怪
   unitDef, curBoss, levelHp, damageEnemy, spawnShot,             // 4b-1 验收：按角度打正面／背后、造弹、读表
   fireCopy,                                                      // 光炮复制体爆炸：测试面要能直接开火
