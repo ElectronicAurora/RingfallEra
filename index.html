@@ -810,7 +810,7 @@ defCards("bailu", "存护", "bl_c", 4, [
   ["无痕", "每 10 秒自动瞬步一次（落点留水花，附 0.3 秒无敌）"],
 ]);
 
-/* ---- ⑥ 天工 · 墨斗 ---- */
+/* ---- ⑦ 天工 · 墨斗 ---- */
 defCards("modou", "本能", "md_b", 5, [
   ["扩膛", "普攻爆炸半径 120 → 165"],
   ["油料", "爆炸留下燃烧地面 2 秒，每 0.5 秒造成 25% 攻击"],
@@ -913,7 +913,7 @@ const CHAR_BY_KEY = Object.create(null);
  *   数据字段：weapon.pierceAll＝贯雷式"穿透不再消耗"；turret 的 al.boomR／al.boomKnock 由 mods 刷
  *   ctx.ignoreFront 与 al.boomKnock 是留给未来的两条通道（"无视正面减伤""爆炸附带击退"），
  *   当前没有任何卡写到 true——卡表封顶到 max 层之后，v0.4 那批"第 3 层"效果整体下线了。
- * 四个角色（①⑥⑧⑨）已全部接线；下一个角色照抄这四处即可，管线仍然一处不改。
+ * 四个角色（①⑦⑧⑨）已全部接线；下一个角色照抄这四处即可，管线仍然一处不改。
  * ==========================================================================*/
 
 /* 战术技（五维③）：CD 5~8 秒档，固定占技能键 1，永不进抽卡池。
@@ -950,7 +950,7 @@ function skillCd(id) { const t = TACTICALS[id]; return t ? G.tkCd : (SEAL_BY_ID[
 const CHARACTERS = {
   shenxiao: {
     key: "shenxiao", abbr: "sx", name: "劫雷 · 沈霄", tag: "爆发 / 暴击", color: "#ff7a6b",
-    art: "立绘小人/1QQ.png",                              // 立绘编号＝旧遗器 legacyNum（Q.txt 六：①沈霄 ⑥墨斗 ⑧白露），缺这张图界面自动退回姓氏圆盘
+    art: "立绘小人/1QQ.png",                              // 立绘编号＝旧遗器编号（①沈霄 ⑦墨斗 ⑧白露 ⑨柳未央），缺这张图界面自动退回姓氏圆盘
     quote: "「别站我右边。」",
     tip: "电网聚怪 → 雷矢穿一串 → 天雷引收头。全角色最高爆发方差。",
     basePanel: { maxHp: 1000, atk: 100, speed: 290 },      // 均衡型基准底盘，移速 −3% 换"站定点射"的沉手感
@@ -1058,7 +1058,7 @@ const CHARACTERS = {
   },
   modou: {
     key: "modou", abbr: "md", name: "天工 · 墨斗", tag: "召唤 / 阵地", color: "#c9a227",
-    art: "立绘小人/6QQ.png",
+    art: "立绘小人/7QQ.png",
     quote: "「我先把活儿布好。」",
     tip: "地雷封锁走位 → 铆钉溅射 → 阿七替你把剩下的打完。操作强度最低。",
     basePanel: { maxHp: 1200, atk: 95, speed: 280 },       // 重甲慢速：+20% 血用 −5% 攻击对冲，别让他长成无脑坦克
@@ -4089,7 +4089,7 @@ function aimAnchor(a, dist, r) {                      // 第十三章 41/42 拍�
 
 const TIANGONG_BOOM_R = 130;                 // 第 50 项 B：炮台子弹命中爆炸，半径与爆壳球 blastR 同值；伤害与子弹同值（70% 攻击）
 
-function sealTiangong(a) {                            // ⑥天工：准星处炮台 8 秒
+function sealTiangong(a) {                            // ⑥天工遗器：准星处炮台 8 秒
   const t = allies.obtain();
   const p = aimAnchor(a, 320, 22);                    // 两端统一为手机口径（固定 320px），旧矩形 ±40 夹紧随 41(b)A 作废
   t.kind = "turret";
@@ -4325,7 +4325,7 @@ function updateAllies(wdt) {
 }
 
 function allyAttack(al, t, wdt) {
-  const dmg = attackPower() * al.dmgPct * (hasSeal(2) ? 1.4 : 1) * (hasSmallRes("枢") ? 1.20 : 1);   // 基准是玩家初始攻击（第六章⑥70%／⑩80%／⑦50%），武器不参与；枢小共鸣再 +20%
+  const dmg = attackPower() * al.dmgPct * (hasSeal(2) ? 1.4 : 1) * (hasSmallRes("枢") ? 1.20 : 1);   // 基准是玩家初始攻击（第六章⑦70%／⑩80%／⑥50%），武器不参与；枢小共鸣再 +20%
   if (al.kind === "brute") {                        // 近战 AOE：圈内全部目标
     enemies.each((e) => {
       if (dist(e.x, e.y, al.x, al.y) < 110) damageEnemy(e, dmg, { ally: true, channel: CH.SUMMON, sx: al.x, sy: al.y });   // 召唤物直击不吃玩家暴击（附录 B1 口径统一）；几何来源＝从者位置
@@ -5639,7 +5639,7 @@ function update(dt) {
   G.shake = Math.max(0, G.shake - dt * 2.2);
   updateDrain(wdt);                          // 放在玩家位移之前：本帧的 moveSpeed() 与所有伤害读数都吃到同一份层数
 
-  // 玩家移动（⑦蹑景冲刺期间覆盖摇杆位移）
+  // 玩家移动（⑦蹑景遗器冲刺期间覆盖摇杆位移）
   const mv = moveVector();
   if (player.dashT > 0) {
     player.dashT -= wdt;
